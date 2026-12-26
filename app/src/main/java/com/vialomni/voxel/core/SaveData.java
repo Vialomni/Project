@@ -25,6 +25,13 @@ public final class SaveData {
     public boolean hasPlayer;
     public double x, y, z;
     public float yaw, pitch;
+    private double time = DayCycle.START;
+
+    public synchronized double time() { return time; }
+
+    public synchronized void advance(double days) { time += days; }
+
+    public synchronized void skipTo(float hour) { time = DayCycle.next(time, hour); }
 
     public synchronized Stack[] chest(int x, int y, int z) {
         return chests.computeIfAbsent(new Pos(x, y, z), k -> new Stack[CHEST_SIZE]);
@@ -79,10 +86,11 @@ public final class SaveData {
     public synchronized void write(File file) throws IOException {
         File temp = new File(file.getPath() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))) {
-            out.writeInt(3);
+            out.writeInt(4);
             out.writeBoolean(hasPlayer);
             out.writeDouble(x); out.writeDouble(y); out.writeDouble(z);
             out.writeFloat(yaw); out.writeFloat(pitch);
+            out.writeDouble(time);
             writeStacks(out, inventory.slots);
             writeStacks(out, inventory.bags);
             writeStacks(out, inventory.grid);
@@ -135,10 +143,11 @@ public final class SaveData {
         if (!file.exists()) return s;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
-            if (version < 1 || version > 3) throw new IOException("version");
+            if (version < 1 || version > 4) throw new IOException("version");
             s.hasPlayer = in.readBoolean();
             s.x = in.readDouble(); s.y = in.readDouble(); s.z = in.readDouble();
             s.yaw = in.readFloat(); s.pitch = in.readFloat();
+            if (version >= 4) s.time = in.readDouble();
             if (version < 3) {
                 int n = in.readInt();
                 if (n < 0 || n > 1000) throw new IOException("items");

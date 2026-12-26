@@ -4,6 +4,7 @@ import android.opengl.GLES30;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
 import com.vialomni.voxel.core.Blocks;
+import com.vialomni.voxel.core.DayCycle;
 import com.vialomni.voxel.core.Textures;
 import com.vialomni.voxel.core.Player;
 import com.vialomni.voxel.core.SaveData;
@@ -51,6 +52,8 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "precision mediump sampler2DArray;\n"
             + "uniform sampler2DArray uTex;\n"
             + "uniform float uFar;\n"
+            + "uniform vec3 uSky;\n"
+            + "uniform vec3 uLight;\n"
             + "in vec3 vTex;\n"
             + "in float vLight;\n"
             + "in float vDist;\n"
@@ -58,9 +61,9 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "void main() {\n"
             + "  vec4 t = texture(uTex, vec3(vTex.xy, floor(vTex.z + 0.5)));\n"
             + "  if (t.a < 0.4) discard;\n"
-            + "  vec3 c = t.rgb * vLight;\n"
+            + "  vec3 c = t.rgb * vLight * uLight;\n"
             + "  float fog = clamp((vDist - uFar * 0.7) / (uFar * 0.3), 0.0, 1.0);\n"
-            + "  color = vec4(mix(c, vec3(0.55, 0.75, 0.94), fog), 1.0);\n"
+            + "  color = vec4(mix(c, uSky, fog), 1.0);\n"
             + "}\n";
     private static final long SEED = 2026;
 
@@ -75,6 +78,10 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile String hint = "";
     private final Random random = new Random();
     volatile int radius = 4;
+    volatile int timeSpeed = 1;     // geçici test paneli
+    private final float[] sky = new float[3], light = new float[3];
+    private FloatBuffer disc;
+    private int uSky, uLight, lineColor;
     volatile String status = "Dünya hazırlanıyor...", position = "";
     private volatile float yaw = 0.7f, pitch = -0.35f;
 
@@ -134,6 +141,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         uMatrix = GLES30.glGetUniformLocation(program, "uMatrix");
         uOffset = GLES30.glGetUniformLocation(program, "uOffset");
         uFar = GLES30.glGetUniformLocation(program, "uFar");
+        uSky = GLES30.glGetUniformLocation(program, "uSky");
+        uLight = GLES30.glGetUniformLocation(program, "uLight");
         textures();
         // Bütün chunk'lar aynı indeks tamponunu kullanır.
         int quads = 12288;
@@ -158,11 +167,13 @@ final class Renderer implements GLSurfaceView.Renderer {
                 "#version 300 es\nlayout(location=0) in vec3 aPos;\nuniform mat4 uMatrix;\nuniform vec3 uOffset;\n"
                 + "void main() { gl_Position = uMatrix * vec4(aPos + uOffset, 1.0); }\n"));
         GLES30.glAttachShader(lineProgram, shader(GLES30.GL_FRAGMENT_SHADER,
-                "#version 300 es\nprecision mediump float;\nout vec4 color;\n"
-                + "void main() { color = vec4(0.05, 0.05, 0.05, 1.0); }\n"));
+                "#version 300 es\nprecision mediump float;\nuniform vec3 uColor;\nout vec4 color;\n"
+                + "void main() { color = vec4(uColor, 1.0); }\n"));
         GLES30.glLinkProgram(lineProgram);
         lineMatrix = GLES30.glGetUniformLocation(lineProgram, "uMatrix");
         lineOffset = GLES30.glGetUniformLocation(lineProgram, "uOffset");
+        lineColor = GLES30.glGetUniformLocation(lineProgram, "uColor");
+        disc = ByteBuffer.allocateDirect(18 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         // Seçili bloğun 12 kenarı, bloktan çok az büyük.
         cube = ByteBuffer.allocateDirect(72 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         for (int axis = 0; axis < 3; axis++)
@@ -327,6 +338,32 @@ final class Renderer implements GLSurfaceView.Renderer {
             for (int[] d : Rules.drops(Blocks.LEAVES, item, random.nextFloat())) save.inventory.add(d[0], d[1]);
     }
 
+    /** Gökyüzünde kare güneş ya da ay. Kamera merkezde olduğu için yürürken yaklaşmaz. */
+    private void body(double angle, float half, float r, float g, float b) {
+        // Yörünge düzlemi hafif eğik; u ve v kareyi yörüngeye dik ve teğet tutar.
+        float tilt = 0.35f, norm = (float) Math.sqrt(1 + tilt * tilt), distance = 50;
+        float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
+        float[] center = {cos * distance / norm, sin * distance / norm, tilt * distance / norm};
+        float[] u = {-sin * half, cos * half, 0};
+        float[] v = {-cos * tilt * half / norm, -sin * tilt * half / norm, half / norm};
+        int[][] corners = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
+        disc.clear();
+        disc.clear();
+        for (int k = 0; k < 6; k++)
+            for (int i = 0; i < 3; i++)
+                disc.put(center[i] + u[i] * corners[k][0] + v[i] * corners[k][1]);
+        disc.position(0);
+        GLES30.glUseProgram(lineProgram);
+        GLES30.glUniformMatrix4fv(lineMatrix, 1, false, matrix, 0);
+        GLES30.glUniform3f(lineOffset, 0, 0, 0);
+        GLES30.glUniform3f(lineColor, r, g, b);
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0);
+        GLES30.glEnableVertexAttribArray(0);
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, disc);
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 6);
+        GLES30.glDisableVertexAttribArray(0);
+    }
+
     @Override
     public void onDrawFrame(GL10 gl) {
         long now = System.nanoTime();
@@ -334,6 +371,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         lastTime = now;
 
         float yawNow = yaw, pitchNow = pitch;
+        save.advance(dt * timeSpeed / DayCycle.DAY_SECONDS);
         play(dt, yawNow, pitchNow);
         if (now - saveTime > 30_000_000_000L) {
             if (saveTime != 0) persist();
@@ -353,17 +391,28 @@ final class Renderer implements GLSurfaceView.Renderer {
 
         world.update(x, y, z, r);
 
-        GLES30.glClearColor(0.55f, 0.75f, 0.94f, 1);
+        double time = save.time();
+        DayCycle.colors(time, sky, light);
+        GLES30.glClearColor(sky[0], sky[1], sky[2], 1);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
+        // Güneş ve ay dünyadan önce, derinliksiz çizilir; arazi üstlerini kapatır.
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST);
+        GLES30.glDisable(GLES30.GL_CULL_FACE);
+        double angle = DayCycle.angle(time);
+        body(angle, 3.5f, 1f, 0.93f, 0.62f);
+        body(angle + Math.PI, 2.5f, 0.80f, 0.84f, 0.92f);
         GLES30.glEnable(GLES30.GL_DEPTH_TEST);
         GLES30.glEnable(GLES30.GL_CULL_FACE);
         GLES30.glUseProgram(program);
         GLES30.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0);
         GLES30.glUniform1f(uFar, far);
+        GLES30.glUniform3fv(uSky, 1, sky, 0);
+        GLES30.glUniform3fv(uLight, 1, light, 0);
         world.draw(x, y, z, matrix, uOffset);
         if (targeting) {
             GLES30.glUseProgram(lineProgram);
             GLES30.glUniformMatrix4fv(lineMatrix, 1, false, matrix, 0);
+            GLES30.glUniform3f(lineColor, 0.05f, 0.05f, 0.05f);
             GLES30.glUniform3f(lineOffset, (float) (target[0] - x), (float) (target[1] - y), (float) (target[2] - z));
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0);
             GLES30.glEnableVertexAttribArray(0);

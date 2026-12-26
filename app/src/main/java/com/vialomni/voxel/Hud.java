@@ -20,6 +20,7 @@ final class Hud extends View {
             mine = new RectF(), put = new RectF(), fly = new RectF(), craft = new RectF(), slot = new RectF();
     private final InventoryView bag;
     private final KnapView knap;
+    private final TimePanel timePanel;
     private float slotSize;
     private int moveId = -1, lookId = -1, upId = -1, downId = -1, mineId = -1;
     private float mineX, mineY;
@@ -32,6 +33,7 @@ final class Hud extends View {
         this.bag = bag;
         this.renderer = renderer;
         this.game = game;
+        timePanel = new TimePanel(renderer);
     }
 
     /** 0..8 hotbar, 9 envanter düğmesi. */
@@ -45,6 +47,7 @@ final class Hud extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         float u = Math.min(w, h) / 100f;
+        timePanel.layout(w, h);
         up.set(w - 22 * u, h - 22 * u, w - 4 * u, h - 4 * u);
         down.set(w - 22 * u, h - 42 * u, w - 4 * u, h - 24 * u);
         mine.set(w - 44 * u, h - 32 * u, w - 26 * u, h - 14 * u);
@@ -115,6 +118,7 @@ final class Hud extends View {
         }
         button(c, dist, "Mesafe: " + renderer.radius);
         button(c, quality, "Kalite: %" + Math.round(game.scale * 100));
+        timePanel.draw(c);
         if (moveId >= 0) {
             paint.setColor(0x44FFFFFF);
             c.drawCircle(startX, startY, 14 * u, paint);
@@ -148,6 +152,7 @@ final class Hud extends View {
                 release();
                 bag.open(null);
             } else if (tapped >= 0) renderer.selected = tapped;
+            else if (timePanel.tap(x, y)) { /* panel kendi işini yaptı */ }
             else if (up.contains(x, y)) upId = id;
             else if (renderer.flying && down.contains(x, y)) downId = id;
             else if (mine.contains(x, y)) {
