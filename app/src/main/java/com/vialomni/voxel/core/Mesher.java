@@ -1,0 +1,101 @@
+package com.vialomni.voxel.core;
+
+import java.util.Arrays;
+
+/**
+ * Greedy meshing + köşe gölgelendirmesi (AO).
+ * Girdi 18x18x18: chunk ve çevresinden birer blok. Çıktı köşe başına 8 bayt:
+ * x, y, z, ışık, u, v, doku katmanı, 0.
+ */
+public final class Mesher {
+    public static final int P = 18;
+    private static final int[] STRIDE = {1, P * P, P};
+    private static final int[] FACE_LIGHT = {170, 170, 120, 255, 210, 210};
+    private static final int[] AO_LIGHT = {140, 180, 215, 255};
+
+    private byte[] out = new byte[4096];
+    private int size;
+    private final int[] mask = new int[256];
+
+    public static int index(int x, int y, int z) {
+        return (x + 1) + (z + 1) * P + (y + 1) * P * P;
+    }
+
+    public byte[] build(byte[] v) {
+        size = 0;
+        for (int face = 0; face < 6; face++) {
+            int a = face >> 1, s = (face & 1) == 0 ? -1 : 1;
+            int ua = (a + 1) % 3, va = (a + 2) % 3;
+            for (int d = 0; d < 16; d++) {
+                for (int j = 0; j < 16; j++)
+                    for (int i = 0; i < 16; i++) {
+                        int at = index(0, 0, 0) + d * STRIDE[a] + i * STRIDE[ua] + j * STRIDE[va];
+                        int block = v[at], n = at + s * STRIDE[a];
+                        int key = 0;
+                        if (block != Blocks.AIR && v[n] == Blocks.AIR) {
+                            int u = STRIDE[ua], w = STRIDE[va];
+                            int ao = ao(v, n, -u, -w) | ao(v, n, u, -w) << 2
+                                    | ao(v, n, u, w) << 4 | ao(v, n, -u, w) << 6;
+                            key = block | ao << 8;
+                        }
+                        mask[i + j * 16] = key;
+                    }
+                for (int j = 0; j < 16; j++)
+                    for (int i = 0; i < 16; ) {
+                        int key = mask[i + j * 16];
+                        if (key == 0) { i++; continue; }
+                        int w = 1, h = 1;
+                        int ao = key >> 8;
+                        // Yalnızca gölgesi düz olan yüzler birleştirilir.
+                        if (ao == (ao & 3) * 0x55) {
+                            while (i + w < 16 && mask[i + w + j * 16] == key) w++;
+                            grow:
+                            while (j + h < 16) {
+                                for (int k = 0; k < w; k++)
+                                    if (mask[i + k + (j + h) * 16] != key) break grow;
+                                h++;
+                            }
+                        }
+                        for (int y = 0; y < h; y++)
+                            Arrays.fill(mask, i + (j + y) * 16, i + w + (j + y) * 16, 0);
+                        quad(face, a, ua, va, d + (s > 0 ? 1 : 0), i, j, w, h, key & 255, ao);
+                        i += w;
+                    }
+            }
+        }
+        return Arrays.copyOf(out, size);
+    }
+
+    private static int ao(byte[] v, int n, int du, int dv) {
+        int s1 = v[n + du] != Blocks.AIR ? 1 : 0;
+        int s2 = v[n + dv] != Blocks.AIR ? 1 : 0;
+        if (s1 + s2 == 2) return 0;
+        return 3 - s1 - s2 - (v[n + du + dv] != Blocks.AIR ? 1 : 0);
+    }
+
+    private void quad(int face, int a, int ua, int va, int plane, int i, int j, int w, int h,
+                      int block, int ao) {
+        if (size + 32 > out.length) out = Arrays.copyOf(out, out.length * 2);
+        int[][] c = {{i, j}, {i + w, j}, {i + w, j + h}, {i, j + h}};
+        int[] aos = {ao & 3, ao >> 2 & 3, ao >> 4 & 3, ao >> 6 & 3};
+        boolean positive = (face & 1) == 1;
+        // Gölge farkına göre köşegen çevrilir, böylece AO her yönde aynı görünür.
+        int shift = aos[0] + aos[2] < aos[1] + aos[3] ? 1 : 0;
+        int[] p = new int[3];
+        for (int k = 0; k < 4; k++) {
+            int n = (k + shift) & 3;
+            if (!positive) n = (4 - n) & 3;
+            p[a] = plane;
+            p[ua] = c[n][0];
+            p[va] = c[n][1];
+            out[size++] = (byte) p[0];
+            out[size++] = (byte) p[1];
+            out[size++] = (byte) p[2];
+            out[size++] = (byte) (FACE_LIGHT[face] * AO_LIGHT[aos[n]] / 255);
+            out[size++] = (byte) (a == 0 ? p[2] : p[0]);
+            out[size++] = (byte) (a == 1 ? p[2] : 16 - p[1]);
+            out[size++] = (byte) Blocks.texture(block, face);
+            out[size++] = 0;
+        }
+    }
+}

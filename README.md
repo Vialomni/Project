@@ -1,5 +1,12 @@
-# Uzay Savaşı
+# Taş Devri
+
+16x16x16 chunk tabanlı voxel hayatta kalma oyunu (geliştiriliyor).
 
 APK: [Releases](https://github.com/Vialomni/Project/releases/latest)
 
-Gemiyi parmağınla sürükle, ateş otomatik.
+## Plan
+1. Dünya üretimi, blok türleri, dokular (hazır)
+2. Yürüme, blok kırma/koyma, envanter
+3. Çakmaktaşı ve taş aletler
+
+Metal işleme şimdilik kapsam dışı.

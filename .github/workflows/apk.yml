@@ -18,7 +18,7 @@ jobs:
         with:
           gradle-version: '8.7'
       - run: gradle :app:assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk UzaySavasi.apk
-      - run: gh release create "v${{ github.run_number }}" UzaySavasi.apk --title "Uzay Savaşı v${{ github.run_number }}" --notes "Telefona indirip kur."
+      - run: cp app/build/outputs/apk/debug/app-debug.apk TasDevri.apk
+      - run: gh release create "v${{ github.run_number }}" TasDevri.apk --title "Taş Devri v${{ github.run_number }}" --notes "Telefona indirip kur."
         env:
           GH_TOKEN: ${{ github.token }}
