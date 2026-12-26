@@ -12,6 +12,11 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.vialomni.voxel.core.Rules;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Random;
 import com.vialomni.voxel.core.WorldGen;
 
 import java.nio.ByteBuffer;
@@ -31,9 +36,9 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "out float vLight;\n"
             + "out float vDist;\n"
             + "void main() {\n"
-            + "  vec3 p = aPos.xyz + uOffset;\n"
+            + "  vec3 p = aPos.xyz / 8.0 + uOffset;\n"
             + "  gl_Position = uMatrix * vec4(p, 1.0);\n"
-            + "  vTex = aTex.xyz;\n"
+            + "  vTex = vec3(aTex.xy / 8.0, aTex.z);\n"
             + "  vLight = aPos.w / 255.0;\n"
             + "  vDist = length(p.xz);\n"
             + "}\n";
@@ -60,6 +65,8 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile int selected = Blocks.AIR;
     volatile float progress;
     volatile boolean underwater;
+    volatile String hint = "";
+    private final Random random = new Random();
     volatile int radius = 4;
     volatile String status = "Dünya hazırlanıyor...", position = "";
     private volatile float yaw = 0.7f, pitch = -0.35f;
@@ -178,13 +185,31 @@ final class Renderer implements GLSurfaceView.Renderer {
         if (!breaking || !targeting || key != breakKey) breakTime = 0;
         breakKey = key;
         progress = 0;
+        hint = "";
         if (breaking && targeting) {
             int block = world.get(target[0], target[1], target[2]);
-            breakTime += dt;
-            progress = breakTime / Blocks.hardness(block);
+            int item = save.count(selected) > 0 ? selected : Blocks.AIR;
+            float needed = Rules.breakTime(block, item);
+            if (needed < 0) {
+                hint = block == Blocks.LOG ? "Odun için balta gerek" : "Kaya için kazma gerek";
+            } else {
+                breakTime += dt;
+                progress = breakTime / needed;
+            }
             if (progress >= 1) {
-                world.set(target[0], target[1], target[2], Blocks.AIR);
-                save.add(block == Blocks.GRASS ? Blocks.DIRT : block, 1);
+                if (Rules.wears(block, item)) save.use(item);
+                if (block == Blocks.LOG) fell(target[0], target[1], target[2], item);
+                else {
+                    int tx = target[0], ty = target[1], tz = target[2];
+                    int above = world.get(tx, ty + 1, tz);
+                    world.set(tx, ty, tz, Blocks.AIR);
+                    Rules.collect(save, block, item, random.nextFloat());
+                    // Altı boşalan yer taşı da envantere girer.
+                    if (above > 0 && Blocks.loose(above)) {
+                        world.set(tx, ty + 1, tz, Blocks.AIR);
+                        save.add(above, 1);
+                    }
+                }
                 breakTime = progress = 0;
                 targeting = false;
             }
@@ -193,7 +218,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         if (place.getAndSet(false) && targeting) {
             int x = target[3], y = target[4], z = target[5], block = selected;
             int old = world.get(x, y, z);
-            if (block != Blocks.AIR && (old == Blocks.AIR || old == Blocks.WATER)
+            if (block != Blocks.AIR && block < Blocks.COUNT && (old == Blocks.AIR || old == Blocks.WATER)
+                    && (!Blocks.loose(block) || old == Blocks.AIR && Blocks.solid(world.get(x, y - 1, z)))
                     && !player.overlaps(x, y, z) && save.count(block) > 0) {
                 save.add(block, -1);
                 world.set(x, y, z, (byte) block);
@@ -232,6 +258,33 @@ final class Renderer implements GLSurfaceView.Renderer {
     public void onSurfaceChanged(GL10 gl, int width, int height) {
         GLES30.glViewport(0, 0, width, height);
         aspect = (float) width / height;
+    }
+
+    /** Baltayla kesilen gövdenin üstündeki odun ve yakın yapraklar birlikte düşer. */
+    private void fell(int x, int y, int z, int item) {
+        ArrayList<int[]> logs = new ArrayList<>(), leaves = new ArrayList<>();
+        ArrayDeque<int[]> open = new ArrayDeque<>();
+        HashSet<String> seen = new HashSet<>();
+        open.add(new int[]{x, y, z});
+        seen.add(x + "," + y + "," + z);
+        while (!open.isEmpty() && logs.size() + leaves.size() < 160) {
+            int[] p = open.poll();
+            int block = world.get(p[0], p[1], p[2]);
+            (block == Blocks.LOG ? logs : leaves).add(p);
+            for (int f = 0; f < 6; f++) {
+                int[] n = p.clone();
+                n[f >> 1] += (f & 1) == 0 ? -1 : 1;
+                if (n[1] < y || Math.abs(n[0] - x) > 2 || Math.abs(n[2] - z) > 2) continue;
+                int next = world.get(n[0], n[1], n[2]);
+                // Yapraktan oduna geçilmez, böylece komşu ağaç kesilmez.
+                if ((next == Blocks.LEAVES || next == Blocks.LOG && block == Blocks.LOG)
+                        && seen.add(n[0] + "," + n[1] + "," + n[2])) open.add(n);
+            }
+        }
+        world.setAll(logs, Blocks.AIR);
+        world.setAll(leaves, Blocks.AIR);
+        save.add(Blocks.LOG, logs.size());
+        for (int i = 0; i < leaves.size(); i++) Rules.collect(save, Blocks.LEAVES, item, random.nextFloat());
     }
 
     @Override

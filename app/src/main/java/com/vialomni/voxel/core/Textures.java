@@ -28,6 +28,7 @@ public final class Textures {
                 break;
             case Blocks.LEAVES: noise(p, r, 0x3C7A2E, 24); speck(p, r, 0x1F4A18, 50); break;
             case Blocks.SNOW: noise(p, r, 0xEEF3FA, 5); break;
+            case Blocks.LOOSE_FLINT: noise(p, r, 0x33343C, 8); speck(p, r, 0x6A6C78, 24); break;
             case Blocks.TEX_GRASS_SIDE:
                 noise(p, r, 0x7A5436, 14);
                 for (int x = 0; x < 16; x++) {
@@ -44,6 +45,32 @@ public final class Textures {
                     }
                 break;
             default: noise(p, r, 0xFF00FF, 0);
+        }
+        return p;
+    }
+
+    /** Envanter simgesi; blok olmayan yerler saydamdır. */
+    public static int[] icon(int item) {
+        if (item < Blocks.COUNT) {
+            int[] p = make(Blocks.texture(item, 0));
+            if (Blocks.loose(item))
+                for (int i = 0; i < 256; i++) {
+                    int dx = i % 16 - 8, dy = i / 16 - 9;
+                    if (dx * dx + dy * dy * 2 > 36) p[i] = 0;
+                }
+            return p;
+        }
+        int[] p = new int[256];
+        for (int i = 2; i < (item == Items.STICK ? 14 : 11); i++) {
+            p[i + (15 - i) * 16] = color(0x8A5F35, 0);
+            p[i + 1 + (15 - i) * 16] = color(0x6B4A2B, 0);
+        }
+        if (Items.isTool(item)) {
+            int rgb = Items.material(item) == Items.FLINT ? 0x454754 : 0xA9A9AE;
+            String[] shape = Items.SHAPES[Items.kind(item)];
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    if (shape[y].charAt(x) == '#') p[x + 7 + (y + 1) * 16] = color(rgb, y < 3 ? 20 : -10);
         }
         return p;
     }

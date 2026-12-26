@@ -33,7 +33,8 @@ public final class Mesher {
                         int block = v[at], n = at + s * STRIDE[a];
                         int key = 0;
                         // Su altındaki zemin de görünsün diye suya bakan katı yüzler de çizilir.
-                        if (block != Blocks.AIR && (v[n] == Blocks.AIR || v[n] == Blocks.WATER && block != Blocks.WATER)) {
+                        if (block != Blocks.AIR && !Blocks.loose(block) && !Blocks.solid(v[n])
+                                && !(block == Blocks.WATER && v[n] == Blocks.WATER)) {
                             int u = STRIDE[ua], w = STRIDE[va];
                             int ao = ao(v, n, -u, -w) | ao(v, n, u, -w) << 2
                                     | ao(v, n, u, w) << 4 | ao(v, n, -u, w) << 6;
@@ -64,7 +65,43 @@ public final class Mesher {
                     }
             }
         }
+        for (int y = 0; y < 16; y++)
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++) {
+                    int block = v[index(x, y, z)];
+                    if (Blocks.loose(block)) pebble(x, y, z, block);
+                }
         return Arrays.copyOf(out, size);
+    }
+
+    /** Alt yüzü olmayan küçük, yassı kutu. Koordinatlar 1/8 blok. */
+    private void pebble(int x, int y, int z, int block) {
+        int[] min = {x * 8 + 2, y * 8, z * 8 + 2}, max = {x * 8 + 6, y * 8 + (block == Blocks.LOOSE_STONE ? 2 : 1), z * 8 + 6};
+        for (int face = 0; face < 6; face++) {
+            if (face == 2) continue;
+            int a = face >> 1, ua = (a + 1) % 3, va = (a + 2) % 3;
+            int[][] c = {{min[ua], min[va]}, {max[ua], min[va]}, {max[ua], max[va]}, {min[ua], max[va]}};
+            int[] p = new int[3];
+            if (size + 32 > out.length) out = Arrays.copyOf(out, out.length * 2);
+            for (int k = 0; k < 4; k++) {
+                int n = (face & 1) == 1 ? k : (4 - k) & 3;
+                p[a] = (face & 1) == 1 ? max[a] : min[a];
+                p[ua] = c[n][0];
+                p[va] = c[n][1];
+                vertex(p, a, FACE_LIGHT[face], Blocks.texture(block, face));
+            }
+        }
+    }
+
+    private void vertex(int[] p, int a, int light, int layer) {
+        out[size++] = (byte) p[0];
+        out[size++] = (byte) p[1];
+        out[size++] = (byte) p[2];
+        out[size++] = (byte) light;
+        out[size++] = (byte) (a == 0 ? p[2] : p[0]);
+        out[size++] = (byte) (a == 1 ? p[2] : 128 - p[1]);
+        out[size++] = (byte) layer;
+        out[size++] = 0;
     }
 
     private static int ao(byte[] v, int n, int du, int dv) {
@@ -86,17 +123,10 @@ public final class Mesher {
         for (int k = 0; k < 4; k++) {
             int n = (k + shift) & 3;
             if (!positive) n = (4 - n) & 3;
-            p[a] = plane;
-            p[ua] = c[n][0];
-            p[va] = c[n][1];
-            out[size++] = (byte) p[0];
-            out[size++] = (byte) p[1];
-            out[size++] = (byte) p[2];
-            out[size++] = (byte) (FACE_LIGHT[face] * AO_LIGHT[aos[n]] / 255);
-            out[size++] = (byte) (a == 0 ? p[2] : p[0]);
-            out[size++] = (byte) (a == 1 ? p[2] : 16 - p[1]);
-            out[size++] = (byte) Blocks.texture(block, face);
-            out[size++] = 0;
+            p[a] = plane * 8;
+            p[ua] = c[n][0] * 8;
+            p[va] = c[n][1] * 8;
+            vertex(p, a, FACE_LIGHT[face] * AO_LIGHT[aos[n]] / 255, Blocks.texture(block, face));
         }
     }
 }

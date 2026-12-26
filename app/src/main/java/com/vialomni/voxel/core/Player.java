@@ -100,7 +100,7 @@ public final class Player {
             if (t > reach) return false;
             int b = map.get(x, y, z);
             if (b < 0) return false;
-            if (Blocks.solid(b)) {
+            if (b != Blocks.AIR && b != Blocks.WATER) {
                 out[0] = x; out[1] = y; out[2] = z;
                 out[3] = px; out[4] = py; out[5] = pz;
                 return true;

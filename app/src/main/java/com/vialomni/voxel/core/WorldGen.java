@@ -89,6 +89,15 @@ public final class WorldGen {
                         float u = sample(a, x, y, z), v = sample(b, x, y, z);
                         if (u * u + v * v < 0.008f) block = Blocks.AIR;
                     }
+                    // Yerdeki taş ve çakmaktaşı; altı aynı chunk'ta katı olmalı.
+                    if (block == Blocks.AIR && wy == h + 1 && h > SEA && y > 0) {
+                        int below = out[x | z << 4 | (y - 1) << 8];
+                        if (below == Blocks.GRASS || below == Blocks.SAND || below == Blocks.GRAVEL) {
+                            long r = hash(ox + x, 999, oz + z) % 1000;
+                            if (r < 22) block = Blocks.LOOSE_STONE;
+                            else if (r < 34) block = Blocks.LOOSE_FLINT;
+                        }
+                    }
                     out[x | z << 4 | y << 8] = block;
                 }
         trees(ox, oy, oz, out);
@@ -129,6 +138,6 @@ public final class WorldGen {
     private static void put(byte[] out, int x, int y, int z, byte block) {
         if (x < 0 || y < 0 || z < 0 || x > 15 || y > 15 || z > 15) return;
         int i = x | z << 4 | y << 8;
-        if (out[i] == Blocks.AIR || block == Blocks.LOG) out[i] = block;
+        if (out[i] == Blocks.AIR || Blocks.loose(out[i]) || block == Blocks.LOG) out[i] = block;
     }
 }

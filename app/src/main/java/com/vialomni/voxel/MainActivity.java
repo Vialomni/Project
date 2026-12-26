@@ -19,7 +19,9 @@ public class MainActivity extends Activity {
         game = new GameView(this, renderer);
         FrameLayout root = new FrameLayout(this);
         root.addView(game);
-        root.addView(new Hud(this, renderer, game));
+        KnapView knap = new KnapView(this, renderer.save);
+        root.addView(new Hud(this, renderer, game, knap));
+        root.addView(knap);
         setContentView(root);
     }
 

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -211,7 +212,7 @@ final class World {
             free(c);
             c.meshed = true;
             c.visibility = visibility;
-            c.quads = mesh.length / 32;
+            c.quads = Math.min(mesh.length / 32, 12288);
             if (c.quads == 0) return false;
             ByteBuffer data = ByteBuffer.allocateDirect(mesh.length).order(ByteOrder.nativeOrder());
             data.put(mesh).position(0);
@@ -240,19 +241,31 @@ final class World {
     }
 
     void set(int x, int y, int z, byte block) {
-        Chunk c = chunks.get(key(x >> 4, y >> 4, z >> 4));
-        if (c == null || c.blocks == null) return;
-        int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
-        // Arka plan işleri eski diziyi okuyor olabilir, bu yüzden kopyası değiştirilir.
-        byte[] copy = c.blocks.clone();
-        copy[index] = block;
-        c.blocks = copy;
-        save.edit(c.cx, c.cy, c.cz, index, block);
-        // Sınırdaki bir blok komşu chunk'ların yüzlerini ve gölgesini de etkiler.
-        for (int dx = (x & 15) == 0 ? -1 : 0; dx <= ((x & 15) == 15 ? 1 : 0); dx++)
-            for (int dy = (y & 15) == 0 ? -1 : 0; dy <= ((y & 15) == 15 ? 1 : 0); dy++)
-                for (int dz = (z & 15) == 0 ? -1 : 0; dz <= ((z & 15) == 15 ? 1 : 0); dz++)
-                    remesh(chunks.get(key(c.cx + dx, c.cy + dy, c.cz + dz)));
+        setAll(Collections.singletonList(new int[]{x, y, z}), block);
+    }
+
+    /** Çok sayıda blok değişse de her chunk yalnızca bir kez yeniden kurulur. */
+    void setAll(List<int[]> cells, byte block) {
+        HashSet<Chunk> dirty = new HashSet<>();
+        for (int[] p : cells) {
+            int x = p[0], y = p[1], z = p[2];
+            Chunk c = chunks.get(key(x >> 4, y >> 4, z >> 4));
+            if (c == null || c.blocks == null) continue;
+            int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
+            // Arka plan işleri eski diziyi okuyor olabilir, bu yüzden kopyası değiştirilir.
+            byte[] copy = c.blocks.clone();
+            copy[index] = block;
+            c.blocks = copy;
+            save.edit(c.cx, c.cy, c.cz, index, block);
+            // Sınırdaki bir blok komşu chunk'ların yüzlerini ve gölgesini de etkiler.
+            for (int dx = (x & 15) == 0 ? -1 : 0; dx <= ((x & 15) == 15 ? 1 : 0); dx++)
+                for (int dy = (y & 15) == 0 ? -1 : 0; dy <= ((y & 15) == 15 ? 1 : 0); dy++)
+                    for (int dz = (z & 15) == 0 ? -1 : 0; dz <= ((z & 15) == 15 ? 1 : 0); dz++) {
+                        Chunk n = chunks.get(key(c.cx + dx, c.cy + dy, c.cz + dz));
+                        if (n != null) dirty.add(n);
+                    }
+        }
+        for (Chunk c : dirty) remesh(c);
     }
 
     /** Değişen chunk beklemeden yeniden kurulur, böylece delik ya da gecikme görünmez. */
