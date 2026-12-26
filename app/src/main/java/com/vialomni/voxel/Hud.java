@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import com.vialomni.voxel.core.Blocks;
 import com.vialomni.voxel.core.Inventory;
+import com.vialomni.voxel.core.Items;
 import com.vialomni.voxel.core.Vitals;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -20,17 +21,22 @@ final class Hud extends View {
     private final RectF up = new RectF(), down = new RectF(), dist = new RectF(), quality = new RectF(),
             mine = new RectF(), put = new RectF(), fly = new RectF(), craft = new RectF(), slot = new RectF();
     private final InventoryView bag;
-    private final KnapView knap;
+    private final CheatView cheat;
+    private final RectF cheatButton = new RectF();
+    private final RectF[] choices = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private boolean choosing;       // alet başlığı seçimi açık
+    private long moveTime, lookTime;
+    private float lookStartX, lookStartY;
     private final TimePanel timePanel;
     private float slotSize;
     private int moveId = -1, lookId = -1, upId = -1, downId = -1, mineId = -1;
     private float mineX, mineY;
     private float startX, startY, stickX, stickY, lookX, lookY;
 
-    Hud(Context context, Renderer renderer, GameView game, KnapView knap,
+    Hud(Context context, Renderer renderer, GameView game, CheatView cheat,
             InventoryView bag) {
         super(context);
-        this.knap = knap;
+        this.cheat = cheat;
         this.bag = bag;
         this.renderer = renderer;
         this.game = game;
@@ -49,6 +55,9 @@ final class Hud extends View {
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         float u = Math.min(w, h) / 100f;
         timePanel.layout(w, h);
+        cheatButton.set(32 * u, 16 * u, 56 * u, 25 * u);
+        for (int i = 0; i < 4; i++) choices[i].set(w / 2f - 42 * u + i * 21.5f * u, h / 2f - 8 * u,
+                w / 2f - 22.5f * u + i * 21.5f * u, h / 2f + 8 * u);
         up.set(w - 22 * u, h - 22 * u, w - 4 * u, h - 4 * u);
         down.set(w - 22 * u, h - 42 * u, w - 4 * u, h - 24 * u);
         mine.set(w - 44 * u, h - 32 * u, w - 26 * u, h - 14 * u);
@@ -85,7 +94,8 @@ final class Hud extends View {
         button(c, mine, "KIR");
         button(c, put, renderer.action);
         button(c, fly, renderer.flying ? "Yürü" : "Uç");
-        button(c, craft, "Yont");
+        if (!renderer.formAction.isEmpty()) button(c, craft, renderer.formAction);
+        button(c, cheatButton, "Hile");
 
         float cx = getWidth() / 2f, cy = getHeight() / 2f;
         paint.setColor(0xFFFFFFFF);
@@ -117,10 +127,13 @@ final class Hud extends View {
         int[] p = renderer.openChest.getAndSet(null);
         if (p != null) {
             release();
-            bag.open(renderer.save.chest(p[0], p[1], p[2]));
+            bag.open(renderer.save.chest(p[0], p[1], p[2]), p[3]);
         }
         button(c, dist, "Mesafe: " + renderer.radius);
         button(c, quality, "Kalite: %" + Math.round(game.scale * 100));
+        if (!renderer.formAction.equals("Yont")) choosing = false;
+        if (choosing)
+            for (int i = 0; i < 4; i++) button(c, choices[i], Items.TOOL_NAMES[i]);
         timePanel.draw(c);
         if (moveId >= 0) {
             paint.setColor(0x44FFFFFF);
@@ -175,9 +188,14 @@ final class Hud extends View {
                 slotRect(i);
                 if (slot.contains(x, y)) tapped = i;
             }
+            if (choosing) {
+                for (int i = 0; i < 4; i++) if (choices[i].contains(x, y)) renderer.form.set(i);
+                choosing = false;
+                return true;
+            }
             if (tapped == 9) {
                 release();
-                bag.open(null);
+                bag.open(null, 9);
             } else if (tapped >= 0) renderer.selected = tapped;
             else if (timePanel.tap(x, y)) { /* panel kendi işini yaptı */ }
             else if (up.contains(x, y)) upId = id;
@@ -188,9 +206,12 @@ final class Hud extends View {
                 mineY = y;
             } else if (put.contains(x, y)) renderer.place.set(true);
             else if (fly.contains(x, y)) renderer.flying = !renderer.flying;
-            else if (craft.contains(x, y)) {
+            else if (craft.contains(x, y) && !renderer.formAction.isEmpty()) {
+                if (renderer.formAction.equals("Yont")) choosing = true;
+                else renderer.form.set(0);
+            } else if (cheatButton.contains(x, y)) {
                 release();
-                knap.open();
+                cheat.open();
             }
             else if (dist.contains(x, y)) renderer.radius = renderer.radius >= 6 ? 3 : renderer.radius + 1;
             else if (quality.contains(x, y)) {
@@ -200,10 +221,12 @@ final class Hud extends View {
                 moveId = id;
                 startX = x;
                 startY = y;
+                moveTime = e.getEventTime();
             } else if (lookId < 0) {
                 lookId = id;
-                lookX = x;
-                lookY = y;
+                lookX = lookStartX = x;
+                lookY = lookStartY = y;
+                lookTime = e.getEventTime();
             }
         } else if (action == MotionEvent.ACTION_MOVE) {
             for (int i = 0; i < e.getPointerCount(); i++) {
@@ -226,6 +249,15 @@ final class Hud extends View {
                 || action == MotionEvent.ACTION_CANCEL) {
             int id = e.getPointerId(index);
             boolean all = action == MotionEvent.ACTION_CANCEL;
+            // Kısa, kıpırtısız dokunuş: yontma ya da kil parçası seçimi.
+            if (!all && (id == moveId || id == lookId)) {
+                boolean move = id == moveId;
+                float x = e.getX(index), y = e.getY(index), slack = max * 0.25f;
+                if (e.getEventTime() - (move ? moveTime : lookTime) < 300
+                        && Math.abs(x - (move ? startX : lookStartX)) < slack
+                        && Math.abs(y - (move ? startY : lookStartY)) < slack)
+                    renderer.tap.set(new float[]{x / getWidth(), y / getHeight()});
+            }
             if (all || id == moveId) {
                 moveId = -1;
                 stickX = stickY = 0;

@@ -11,6 +11,7 @@ APK: [Releases](https://github.com/Vialomni/Project/releases/latest)
 4. Slotlu envanter, sepet çantaları, lif/ip, birleştirme, ot sandık (hazır)
 5. Gece-gündüz döngüsü (hazır)
 6. Can, açlık, yiyecek ve hasar (hazır)
-7. Kamp ateşi, meşale ve ışık (deneniyor)
+7. Kamp ateşi, meşale ve ışık (hazır)
+8. Hayvanlar, yerde yontma, çömlek (deneniyor)
 
 Metal işleme şimdilik kapsam dışı.

@@ -84,7 +84,9 @@ public final class Mesher {
                     if (block == Blocks.TALL_GRASS || Blocks.bush(block)) cross(x, y, z, block);
                     else if (block == Blocks.TORCH) torch(x, y, z);
                     else if (block == Blocks.CAMPFIRE || block == Blocks.CAMPFIRE_LIT) campfire(x, y, z, block);
-                    else pebble(x, y, z, block);
+                    else if (block == Blocks.RAW_POT || block == Blocks.POT) pot(x, y, z, block);
+                    else if (block == Blocks.KILN || block == Blocks.KILN_LIT) kiln(x, y, z, block);
+                    else if (block != Blocks.KNAP && block != Blocks.CLAYFORM) pebble(x, y, z, block);
                 }
         return Arrays.copyOf(out, size);
     }
@@ -97,6 +99,18 @@ public final class Mesher {
     private void torch(int x, int y, int z) {
         box(x, y, z, 3, 0, 3, 5, 5, 5, Blocks.LOG, false);
         box(x, y, z, 3, 5, 3, 5, 7, 5, Blocks.TEX_FLAME, true);
+    }
+
+    private void pot(int x, int y, int z, int block) {
+        box(x, y, z, 2, 0, 2, 6, 4, 6, block, false);
+        box(x, y, z, 3, 4, 3, 5, 5, 5, block, false);
+    }
+
+    /** Odun ve saman yığını. */
+    private void kiln(int x, int y, int z, int block) {
+        box(x, y, z, 1, 0, 1, 7, 2, 7, Blocks.LOG, false);
+        box(x, y, z, 1, 2, 1, 7, 4, 7, Blocks.KILN, false);
+        if (block == Blocks.KILN_LIT) cross(x, y, z, Blocks.TEX_FLAME);
     }
 
     /** Taş halka, çapraz iki odun; sönükken saman, yanarken alev. */

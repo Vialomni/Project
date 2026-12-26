@@ -2,7 +2,7 @@ package com.vialomni.voxel.core;
 
 /** Can, açlık ve nefes. Açlık ve iyileşme oyun zamanıyla, boğulma gerçek zamanla işler. */
 public final class Vitals {
-    public static final float MAX = 20, BREATH = 10, BERRY_FOOD = 2;
+    public static final float MAX = 20, BREATH = 10;
     /** Tam tokluk 1,5 oyun gününde biter. */
     private static final double HUNGER_PER_DAY = MAX / 1.5;
     private static final double STEP = 1 / 48.0;     // yarım oyun saati

@@ -7,8 +7,9 @@ public final class Items {
     public static final int FIRST_HEAD = FIRST_TOOL + 8;
     public static final int FIBER = FIRST_HEAD + 8, ROPE = FIBER + 1, BASKET = ROPE + 1;
     public static final int BERRY = BASKET + 1,
-            DRY_GRASS = BERRY + 1, FIRE_STARTER = DRY_GRASS + 1;
-    public static final int COUNT = FIRE_STARTER + 1;
+            DRY_GRASS = BERRY + 1, FIRE_STARTER = DRY_GRASS + 1,
+            RAW_MEAT = FIRE_STARTER + 1, COOKED_MEAT = RAW_MEAT + 1;
+    public static final int COUNT = COOKED_MEAT + 1;
     public static final int TORCH_STICKS = 3;
     public static final int KNIFE = 0, AXE = 1, PICK = 2, SHOVEL = 3;
     public static final int FLINT = 0, STONE = 1;
@@ -16,7 +17,8 @@ public final class Items {
     private static final String[] NAMES = {"", "Çimenli toprak", "Toprak", "Kayaç", "Granit", "Bazalt",
             "Kireçtaşı", "Çakmaktaşlı kireçtaşı", "Kum", "Çakıl", "Çakmaktaşlı çakıl", "Kil", "Su",
             "Odun", "Yaprak", "Kar", "Taş", "Çakmaktaşı", "Ot", "Ot sandık", "Meyveli çalı", "Çalı",
-            "Kamp ateşi", "Yanan kamp ateşi", "Meşale"};
+            "Kamp ateşi", "Yanan kamp ateşi", "Meşale",
+            "Yontma", "Şekilsiz kil", "Ham çömlek", "Pişirme ateşi", "Yanan pişirme ateşi", "Çömlek"};
 
     /** 8x8 yontma şablonları; '#' kalması gereken kısım. */
     public static final String[][] SHAPES = {
@@ -27,6 +29,9 @@ public final class Items {
     };
 
     private Items() {}
+
+    /** Yenince kazanılan tokluk; yiyecek değilse 0. */
+    public static float food(int item) { return item == BERRY || item == RAW_MEAT ? 2 : item == COOKED_MEAT ? 7 : 0; }
 
     public static int tool(int material, int kind) { return FIRST_TOOL + material * 4 + kind; }
     public static int head(int material, int kind) { return FIRST_HEAD + material * 4 + kind; }
@@ -42,6 +47,8 @@ public final class Items {
         if (item < Blocks.COUNT) return NAMES[item];
         if (item == STICK) return "Çubuk";
         if (item == BERRY) return "Yaban meyvesi";
+        if (item == RAW_MEAT) return "Çiğ et";
+        if (item == COOKED_MEAT) return "Pişmiş et";
         if (item == DRY_GRASS) return "Kuru ot";
         if (item == FIRE_STARTER) return "Ateş çubuğu";
         if (item == FIBER) return "Lif";

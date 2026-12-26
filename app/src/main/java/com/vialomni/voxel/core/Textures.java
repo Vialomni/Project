@@ -70,6 +70,16 @@ public final class Textures {
                     for (int x = 5; x < 11; x++)
                         if (Math.abs(x - 7.5) + Math.abs(y - 4) < 4) p[x + y * 16] = color(y > 3 ? 0xF07818 : 0xFFD040, 0);
                 break;
+            case Blocks.RAW_POT:
+            case Blocks.POT:
+                noise(p, r, layer == Blocks.POT ? 0xA4542F : 0x8E8FA6, 8);
+                for (int x = 0; x < 16; x++) p[x + 5 * 16] = p[x + 6 * 16] = color(layer == Blocks.POT ? 0x6E3520 : 0x6E6F86, 0);
+                break;
+            case Blocks.KILN:
+            case Blocks.KILN_LIT:
+                noise(p, r, 0x6B4A2B, 10);
+                for (int i = 0; i < 90; i++) p[r.nextInt(128)] = color(0xC9AE5C, r.nextInt(31) - 15);
+                break;
             case Blocks.TEX_FLAME:
                 for (int x = 0; x < 16; x++) {
                     int top = 1 + r.nextInt(6) + (int) Math.abs(x - 7.5);
@@ -108,6 +118,14 @@ public final class Textures {
 
     /** Envanter simgesi; blok olmayan yerler saydamdır. */
     public static int[] icon(int item) {
+        if (item == Blocks.RAW_POT || item == Blocks.POT) {
+            int[] tex = make(item), p = new int[256];
+            for (int y = 2; y < 15; y++) {
+                int half = y < 4 ? 4 : y < 6 ? 3 : y < 12 ? 6 : y < 14 ? 5 : 4;
+                for (int x = 8 - half; x < 8 + half; x++) p[x + y * 16] = tex[x + y * 16];
+            }
+            return p;
+        }
         if (item < Blocks.COUNT) {
             int[] p = make(Blocks.texture(item, 0));
             if (item == Blocks.LOOSE_STONE || item == Blocks.LOOSE_FLINT)
@@ -118,7 +136,14 @@ public final class Textures {
             return p;
         }
         int[] p = new int[256];
-        if (item == Items.DRY_GRASS) {
+        if (item == Items.RAW_MEAT || item == Items.COOKED_MEAT) {
+            boolean cooked = item == Items.COOKED_MEAT;
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++) {
+                    double dx = (x - 7.5) / 6.5, dy = (y - 8.0) / 4.5, d = dx * dx + dy * dy;
+                    if (d < 1) p[x + y * 16] = color(cooked ? 0x8A4A24 : 0xD85060, d > 0.6 ? -30 : (x + y) % 5 == 0 ? 40 : 0);
+                }
+        } else if (item == Items.DRY_GRASS) {
             for (int k = 0; k < 6; k++)
                 for (int i = 2; i < 14; i++)
                     p[2 + k * 2 + (i < 7 ? (k - 3) / 2 : 0) + i * 16] = color(0xC9AE5C, k * 8 - 20);

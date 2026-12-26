@@ -20,6 +20,7 @@ final class InventoryView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF(), close = new RectF();
     private Stack[] chest;
+    private int shown;              // yandaki kutunun görünen slot sayısı
     private float u, cell, touchX, touchY;
 
     InventoryView(Context context, SaveData save) {
@@ -28,8 +29,9 @@ final class InventoryView extends View {
         setVisibility(GONE);
     }
 
-    void open(Stack[] chest) {
+    void open(Stack[] chest, int shown) {
         this.chest = chest;
+        this.shown = shown;
         setVisibility(VISIBLE);
         invalidate();
     }
@@ -79,9 +81,9 @@ final class InventoryView extends View {
             for (int i = 0; i < inv.slots.length; i++)
                 if (inv.active(i)) Icons.slot(c, slot(i), inv.slots[i], i < Inventory.HOTBAR ? 0xFF55555E : 0xFF3A3A42);
             float right = side(0).left;
-            text(c, chest != null ? "Sandık" : "Birleştir", right, 18 * u, 3.5f, Paint.Align.LEFT);
+            text(c, chest == null ? "Birleştir" : shown < 16 ? "Çömlek" : "Sandık", right, 18 * u, 3.5f, Paint.Align.LEFT);
             Stack[] box = chest != null ? chest : inv.grid;
-            for (int i = 0; i < box.length; i++) Icons.slot(c, side(i), box[i], 0xFF3A3A42);
+            for (int i = 0; i < shown; i++) Icons.slot(c, side(i), box[i], 0xFF3A3A42);
             if (chest == null) {
                 Recipes.Recipe recipe = Recipes.match(inv.grid);
                 RectF out = result();
@@ -130,7 +132,7 @@ final class InventoryView extends View {
         for (int i = 0; i < inv.slots.length; i++)
             if (inv.active(i) && slot(i).contains(x, y)) inv.click(inv.slots, i, single);
         Stack[] box = chest != null ? chest : inv.grid;
-        for (int i = 0; i < box.length; i++) if (side(i).contains(x, y)) inv.click(box, i, single);
+        for (int i = 0; i < shown; i++) if (side(i).contains(x, y)) inv.click(box, i, single);
         if (chest == null && result().contains(x, y)) inv.craft();
     }
 }

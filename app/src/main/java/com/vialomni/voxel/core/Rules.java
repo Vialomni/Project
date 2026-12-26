@@ -18,7 +18,8 @@ public final class Rules {
     public static float breakTime(int block, int item) {
         int kind = Items.kind(item);
         float speed = Items.isTool(item) && Items.material(item) == Items.FLINT ? 1.35f : 1f;
-        if (Blocks.bush(block) || block == Blocks.CAMPFIRE || block == Blocks.CAMPFIRE_LIT) return 0.6f;
+        if (Blocks.bush(block) || block == Blocks.CAMPFIRE || block == Blocks.CAMPFIRE_LIT
+                || block >= Blocks.KNAP && block <= Blocks.POT) return 0.6f;
         if (Blocks.loose(block)) return 0.15f;
         if (rock(block)) return kind == Items.PICK ? 1.8f / speed : -1;
         if (block == Blocks.LOG) return kind == Items.AXE ? 2.4f / speed : -1;
@@ -47,6 +48,10 @@ public final class Rules {
                     : roll < 0.45f ? new int[][]{{Items.FIBER, 1}}
                     : roll < 0.9f ? new int[][]{{Items.DRY_GRASS, 1}}
                     : new int[][]{{Items.FIBER, 1}, {Items.DRY_GRASS, 1}};
+        if (block == Blocks.CLAYFORM) return new int[][]{{Blocks.CLAY, Work.CLAY_COST}};
+        if (block == Blocks.KILN)
+            return new int[][]{{Blocks.RAW_POT, 1}, {Items.DRY_GRASS, 4}, {Items.STICK, 4}, {Blocks.LOG, 2}};
+        if (block == Blocks.KILN_LIT) return new int[][]{{Blocks.RAW_POT, 1}};
         if (block == Blocks.CAMPFIRE_LIT) return new int[][]{{Blocks.CAMPFIRE, 1}};
         if (block == Blocks.LEAVES)
             return new int[][]{{roll < (Items.kind(item) == Items.KNIFE ? 0.8f : 0.3f) ? Items.STICK : Blocks.LEAVES, 1}};

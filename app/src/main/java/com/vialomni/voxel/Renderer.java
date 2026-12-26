@@ -10,6 +10,10 @@ import com.vialomni.voxel.core.Player;
 import com.vialomni.voxel.core.SaveData;
 import com.vialomni.voxel.core.Stack;
 import com.vialomni.voxel.core.Vitals;
+import com.vialomni.voxel.core.Animal;
+import com.vialomni.voxel.core.Work;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
 import android.util.Log;
 import java.io.File;
 import java.io.IOException;
@@ -76,6 +80,8 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "  color = vec4(mix(c, uSky, fog), 1.0);\n"
             + "}\n";
     private static final long SEED = 2026;
+    private static final int POT_SIZE = 8;
+    private static final float COOK_SECONDS = 4;
 
     volatile float moveX, moveZ;
     volatile boolean jump, down, breaking, flying;
@@ -84,6 +90,15 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile String action = "KOY";
     volatile String notice = "";
     volatile float hurt;            // hasar sonrası kırmızı yanıp sönme süresi
+    volatile String formAction = "";        // "Yont" / "Çömlek" ya da boş
+    final AtomicInteger form = new AtomicInteger(-1);
+    final AtomicReference<float[]> tap = new AtomicReference<>();
+    final AtomicBoolean summon = new AtomicBoolean();
+    private final ArrayList<Animal> animals = new ArrayList<>();
+    private final Boxes boxes = new Boxes();
+    private Animal prey;
+    private float attackWait, spawnWait, cooking;
+    private long cookKey;
     private boolean aimsChest;
     private float noticeTime, bushWait;
     private double lastGame = -1;
@@ -174,6 +189,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, quads * 12, data, GLES30.GL_STATIC_DRAW);
         world.reset(id[0]);
         lines();
+        boxes.create();
     }
 
     private void lines() {
@@ -214,6 +230,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         targeting = Player.raycast(world::get, player.x, player.y + Player.EYE, player.z,
                 sin * cp, Math.sin(pitchNow), cos * cp, 5, target);
 
+        findPrey(sin * cp, Math.sin(pitchNow), cos * cp);
+
         long key = targeting ? target[0] * 73856093L ^ target[1] * 19349663L ^ target[2] * 83492791L : 0;
         if (!breaking || !targeting || key != breakKey) breakTime = 0;
         breakKey = key;
@@ -223,20 +241,40 @@ final class Renderer implements GLSurfaceView.Renderer {
         aimsChest = aimed == Blocks.CHEST;
         synchronized (save) {
             Stack held = save.inventory.slots[selected];
-            boolean food = held != null && held.id == Items.BERRY;
-            boolean kindle = aimed == Blocks.CAMPFIRE;
-            boolean dip = aimed == Blocks.CAMPFIRE_LIT && held != null && held.id == Items.STICK;
-            action = aimsChest ? "AÇ" : aimed == Blocks.BERRY_BUSH ? "TOPLA" : food ? "YE"
-                    : kindle ? "YAK" : dip ? "MEŞALE" : "KOY";
-            if (breaking && targeting) mine(dt);
+            int id = held == null ? 0 : held.id;
+            boolean food = Items.food(id) > 0;
+            boolean fire = aimed == Blocks.CAMPFIRE_LIT;
+            boolean cook = fire && id == Items.RAW_MEAT;
+            boolean dip = fire && id == Items.STICK;
+            boolean stack = aimed == Blocks.RAW_POT && id == Items.DRY_GRASS;
+            boolean kindle = aimed == Blocks.CAMPFIRE || aimed == Blocks.KILN;
+            boolean open = aimsChest || aimed == Blocks.POT;
+            action = open ? "AÇ" : aimed == Blocks.BERRY_BUSH ? "TOPLA" : cook ? "PİŞİR" : dip ? "MEŞALE"
+                    : food ? "YE" : stack ? "ÇUKUR" : kindle ? "YAK" : "KOY";
+            formAction = id == Blocks.LOOSE_STONE || id == Blocks.LOOSE_FLINT ? "Yont"
+                    : id == Blocks.CLAY ? "Çömlek" : "";
+            if (breaking && prey != null) attack();
+            else if (breaking && targeting) mine(dt);
+            attackWait -= dt;
             if (place.getAndSet(false)) {
-                if (aimsChest) openChest.set(new int[]{target[0], target[1], target[2]});
+                if (open) openChest.set(new int[]{target[0], target[1], target[2],
+                        aimsChest ? SaveData.CHEST_SIZE : POT_SIZE});
                 else if (aimed == Blocks.BERRY_BUSH) pick();
+                else if (cook) {
+                    cooking = COOK_SECONDS;
+                    cookKey = key;
+                } else if (dip) makeTorch();
                 else if (food) eat();
+                else if (stack) buildKiln();
                 else if (kindle) kindle(held);
-                else if (dip) makeTorch();
                 else if (targeting) interact();
             }
+            if (cooking > 0) cook(dt, cook && key == cookKey);
+            int kind = form.getAndSet(-1);
+            if (kind >= 0) startWork(kind);
+            float[] at = tap.getAndSet(null);
+            if (at != null) tapWork(at[0], at[1], yawNow, pitchNow);
+            wildlife(dt);
             live(dt);
         }
         noticeTime -= dt;
@@ -244,7 +282,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         save.player(player.x, player.y, player.z, yawNow, pitchNow);
     }
 
-    private static int shader(int type, String source) {
+    static int shader(int type, String source) {
         int s = GLES30.glCreateShader(type);
         GLES30.glShaderSource(s, source);
         GLES30.glCompileShader(s);
@@ -302,25 +340,260 @@ final class Renderer implements GLSurfaceView.Renderer {
             fell(x, y, z, item);
             return;
         }
-        int[][] drops = Rules.drops(block, item, random.nextFloat());
-        if (!inv.fits(drops)) {
-            hint = "Envanter dolu";
+        int above = world.get(x, y + 1, z);
+        boolean dropsAbove = above > 0 && Blocks.loose(above);
+        if (dropsAbove && above == Blocks.POT && !save.empty(x, y + 1, z)
+                || block == Blocks.POT && !save.empty(x, y, z)) {
+            hint = "Önce çömleği boşalt";
             return;
         }
-        if (block == Blocks.CHEST && !save.removeChest(x, y, z)) {
+        if (block == Blocks.CHEST && !save.empty(x, y, z)) {
             hint = "Önce sandığı boşalt";
             return;
         }
-        int above = world.get(x, y + 1, z);
+        ArrayList<int[]> all = new ArrayList<>();
+        Collections.addAll(all, dropsAt(x, y, z, block, item));
+        // Altı boşalan şey de toplanır (ot kaybolur).
+        if (dropsAbove) Collections.addAll(all, dropsAt(x, y + 1, z, above, Blocks.AIR));
+        if (!inv.fits(all.toArray(new int[0][]))) {
+            hint = "Envanter dolu";
+            return;
+        }
+        forget(x, y, z);
         world.set(x, y, z, Blocks.AIR);
-        if (Rules.wears(block, item)) inv.use(slot);
-        for (int[] d : drops) inv.add(d[0], d[1]);
-        // Altı boşalan ot kaybolur, yerdeki taş envantere girer.
-        if (above > 0 && Blocks.loose(above)) {
+        if (dropsAbove) {
+            forget(x, y + 1, z);
             world.set(x, y + 1, z, Blocks.AIR);
-            if (Blocks.bush(above)) inv.add(Blocks.BUSH, 1);
-            else if (above == Blocks.CAMPFIRE_LIT) inv.add(Blocks.CAMPFIRE, 1);
-            else if (above != Blocks.TALL_GRASS) inv.add(above, 1);
+        }
+        if (Rules.wears(block, item)) inv.use(slot);
+        for (int[] d : all) inv.add(d[0], d[1]);
+    }
+
+    private int[][] dropsAt(int x, int y, int z, int block, int item) {
+        Work w = block == Blocks.KNAP ? save.work(x, y, z) : null;
+        if (block == Blocks.KNAP)
+            return w == null ? new int[0][] : new int[][]{{Items.materialBlock(w.material), 1}};
+        return Rules.drops(block, item, random.nextFloat());
+    }
+
+    private void forget(int x, int y, int z) {
+        save.removeChest(x, y, z);
+        save.removeWork(x, y, z);
+        save.forgetBush(x, y, z);
+    }
+
+    private void attack() {
+        if (attackWait > 0) return;
+        attackWait = 0.5f;
+        Stack s = save.inventory.slots[selected];
+        int kind = s == null ? -1 : Items.kind(s.id);
+        prey.hit(kind == Items.KNIFE ? 4 : kind == Items.AXE ? 5 : 1);
+        if (kind == Items.KNIFE || kind == Items.AXE) save.inventory.use(selected);
+        if (prey.health > 0) return;
+        animals.remove(prey);
+        int left = save.inventory.add(Items.RAW_MEAT, prey.meat());
+        say(left > 0 ? "Envanter dolu, et ziyan oldu" : "Çiğ et x" + prey.meat());
+        prey = null;
+    }
+
+    /** Nişangâhtaki, baktığımız bloktan daha yakın hayvan. */
+    private void findPrey(double dx, double dy, double dz) {
+        double ex = player.x, ey = player.y + Player.EYE, ez = player.z, best = 3.5;
+        if (targeting) {
+            double t = Animal.ray(ex, ey, ez, dx, dy, dz, target[0], target[1], target[2],
+                    target[0] + 1, target[1] + 1, target[2] + 1);
+            // Yerdeki ot hayvanı perdelemesin.
+            if (t >= 0 && Blocks.solid(world.get(target[0], target[1], target[2]))) best = Math.min(best, t);
+        }
+        prey = null;
+        for (Animal a : animals) {
+            double h = a.half();
+            double t = Animal.ray(ex, ey, ez, dx, dy, dz, a.x - h, a.y, a.z - h, a.x + h, a.y + a.height(), a.z + h);
+            if (t >= 0 && t < best) {
+                best = t;
+                prey = a;
+            }
+        }
+    }
+
+    private void wildlife(float dt) {
+        for (Animal a : animals) a.update(world::get, dt, random, player.x, player.z);
+        if (summon.getAndSet(false))
+            for (int i = 0; i < 2; i++)
+                animals.add(new Animal(i, player.x + Math.sin(yaw + i * 0.4 - 0.2) * 4, player.y + 1,
+                        player.z + Math.cos(yaw + i * 0.4 - 0.2) * 4));
+        spawnWait -= dt;
+        if (spawnWait > 0) return;
+        spawnWait = 3;
+        animals.removeIf(a -> Math.hypot(a.x - player.x, a.z - player.z) > 48);
+        if (animals.size() >= 6) return;
+        double angle = random.nextDouble() * 6.283, far = 14 + random.nextInt(16);
+        int x = (int) Math.floor(player.x + Math.sin(angle) * far);
+        int z = (int) Math.floor(player.z + Math.cos(angle) * far);
+        for (int y = (int) player.y + 10; y > player.y - 12; y--) {
+            if (world.get(x, y, z) != Blocks.GRASS) continue;
+            int above = world.get(x, y + 1, z);
+            if (above == Blocks.AIR || above == Blocks.TALL_GRASS)
+                animals.add(new Animal(random.nextInt(2), x + 0.5, y + 1, z + 0.5));
+            return;
+        }
+    }
+
+    private void cook(float dt, boolean stillAiming) {
+        if (!stillAiming) {
+            cooking = 0;
+            return;
+        }
+        cooking -= dt;
+        if (cooking > 0) {
+            progress = 1 - cooking / COOK_SECONDS;
+            hint = "Et pişiyor...";
+            return;
+        }
+        Inventory inv = save.inventory;
+        inv.take(selected);
+        if (inv.add(Items.COOKED_MEAT, 1) > 0) {
+            inv.add(Items.RAW_MEAT, 1);
+            say("Envanter dolu");
+        }
+    }
+
+    private void buildKiln() {
+        Inventory inv = save.inventory;
+        if (inv.count(Items.DRY_GRASS) < 4 || inv.count(Items.STICK) < 4 || inv.count(Blocks.LOG) < 2) {
+            say("Gerekli: 4 kuru ot, 4 çubuk, 2 odun");
+            return;
+        }
+        inv.remove(Items.DRY_GRASS, 4);
+        inv.remove(Items.STICK, 4);
+        inv.remove(Blocks.LOG, 2);
+        world.set(target[0], target[1], target[2], Blocks.KILN);
+    }
+
+    /** Baktığımız zeminin üstüne yontma taşı ya da kil koyar. */
+    private void startWork(int kind) {
+        Stack held = save.inventory.slots[selected];
+        if (held == null) return;
+        boolean clay = held.id == Blocks.CLAY;
+        if (!clay && held.id != Blocks.LOOSE_STONE && held.id != Blocks.LOOSE_FLINT) return;
+        if (!targeting) {
+            say("Koymak için yere bak");
+            return;
+        }
+        boolean onGrass = world.get(target[0], target[1], target[2]) == Blocks.TALL_GRASS;
+        int x = target[onGrass ? 0 : 3], y = target[onGrass ? 1 : 4], z = target[onGrass ? 2 : 5];
+        int old = world.get(x, y, z);
+        if (old != Blocks.AIR && old != Blocks.TALL_GRASS || !Blocks.solid(world.get(x, y - 1, z))) {
+            say("Düz bir zeminin üstüne bak");
+            return;
+        }
+        if (clay && save.inventory.count(Blocks.CLAY) < Work.CLAY_COST) {
+            say("Çömlek için " + Work.CLAY_COST + " kil gerek");
+            return;
+        }
+        int material = held.id == Blocks.LOOSE_FLINT ? Items.FLINT : Items.STONE;
+        if (clay) save.inventory.remove(Blocks.CLAY, Work.CLAY_COST);
+        else save.inventory.take(selected);
+        save.putWork(x, y, z, new Work(clay, material, kind));
+        world.set(x, y, z, clay ? Blocks.CLAYFORM : Blocks.KNAP);
+        say(clay ? "Açık işaretlere dokunarak kil ekle" : "Koyu parçalara dokunarak yont");
+    }
+
+    /** Ekranda dokunulan noktadan ışın atıp yontma/kil hücresini bulur. */
+    private void tapWork(float sx, float sy, float yawNow, float pitchNow) {
+        double half = Math.tan(Math.toRadians(aspect < 1 ? 80 : 60) / 2);
+        double right = (sx * 2 - 1) * half * aspect, up = (1 - sy * 2) * half;
+        double sin = Math.sin(yawNow), cos = Math.cos(yawNow), sp = Math.sin(pitchNow), cp = Math.cos(pitchNow);
+        double dx = sin * cp - cos * right - sin * sp * up;
+        double dy = sp + cp * up;
+        double dz = cos * cp + sin * right - cos * sp * up;
+        double ex = player.x, ey = player.y + Player.EYE, ez = player.z;
+        double[] best = {4.5};
+        int[] hit = new int[5];
+        Work[] found = {null};
+        save.forEachWork((x, y, z, w) -> {
+            int layer = w.layer();
+            if (layer < 0) return;
+            double t = (y + (layer + 1) / 8.0 - ey) / dy;
+            double px = ex + dx * t - x, pz = ez + dz * t - z;
+            if (t <= 0 || t >= best[0] || px < 0 || pz < 0 || px >= 1 || pz >= 1) return;
+            best[0] = t;
+            found[0] = w;
+            hit[0] = x; hit[1] = y; hit[2] = z;
+            hit[3] = (int) (px * 8); hit[4] = (int) (pz * 8);
+        });
+        Work w = found[0];
+        if (w == null || !w.tap(hit[3], hit[4]) || w.layer() >= 0) return;
+        if (w.clay) {
+            save.removeWork(hit[0], hit[1], hit[2]);
+            world.set(hit[0], hit[1], hit[2], Blocks.RAW_POT);
+            say("Ham çömlek hazır. Pişirmek için elinde kuru otla bak.");
+        } else {
+            int head = Items.head(w.material, w.kind);
+            if (save.inventory.add(head, 1) > 0) {
+                say("Envanter dolu");
+                return;
+            }
+            save.removeWork(hit[0], hit[1], hit[2]);
+            world.set(hit[0], hit[1], hit[2], Blocks.AIR);
+            say(Items.name(head) + " hazır");
+        }
+    }
+
+    private void drawBoxes(double ex, double ey, double ez) {
+        boxes.clear();
+        for (Animal a : animals) animal(a, a.x - ex, a.y - ey, a.z - ez);
+        synchronized (save) {
+            save.forEachWork((x, y, z, w) -> {
+                if (Math.abs(x - ex) > 24 || Math.abs(z - ez) > 24) return;
+                work(w, x - ex, y - ey, z - ez);
+            });
+        }
+        // Gece de seçilebilsin diye en az yarı aydınlık.
+        boxes.draw(matrix, Math.max(light[0], 0.5f), Math.max(light[1], 0.5f), Math.max(light[2], 0.5f));
+    }
+
+    private void work(Work w, double x, double y, double z) {
+        int current = w.layer();
+        for (int layer = 0; layer < (w.clay ? Work.CLAY_LAYERS : 1); layer++) {
+            long target = w.target(layer);
+            for (int i = 0; i < 64; i++) {
+                float x0 = i % 8 / 8f, z0 = i / 8 / 8f, y0 = layer / 8f;
+                boolean shape = (target >>> i & 1) != 0;
+                if ((w.layers[layer] >>> i & 1) != 0) {
+                    int color = w.clay ? (layer % 2 == 0 ? 0x8E8FA6 : 0x83849A)
+                            : w.material == Items.FLINT ? (shape ? 0x8C90A8 : 0x3E404C)
+                            : (shape ? 0xC4C4C8 : 0x66666C);
+                    boxes.add(x, y, z, 0, x0 + 0.004f, y0, z0 + 0.004f, x0 + 0.121f, y0 + 0.125f, z0 + 0.121f, color);
+                } else if (w.clay && layer == current && shape) {
+                    boxes.add(x, y, z, 0, x0 + 0.035f, y0 + 0.11f, z0 + 0.035f, x0 + 0.09f, y0 + 0.125f, z0 + 0.09f, 0xE8E8F8);
+                }
+            }
+        }
+    }
+
+    private void animal(Animal a, double x, double y, double z) {
+        float t = a.yaw;
+        if (a.type == Animal.PIG) {
+            boxes.add(x, y, z, t, -0.3f, 0.3f, -0.45f, 0.3f, 0.8f, 0.35f, 0xD99A94);
+            boxes.add(x, y, z, t, -0.22f, 0.45f, 0.35f, 0.22f, 0.9f, 0.68f, 0xE0A6A0);
+            boxes.add(x, y, z, t, -0.11f, 0.52f, 0.68f, 0.11f, 0.68f, 0.74f, 0xB87070);
+            boxes.add(x, y, z, t, -0.17f, 0.72f, 0.68f, -0.1f, 0.78f, 0.69f, 0x201818);
+            boxes.add(x, y, z, t, 0.1f, 0.72f, 0.68f, 0.17f, 0.78f, 0.69f, 0x201818);
+            for (int i = 0; i < 4; i++) {
+                float lx = (i & 1) == 0 ? -0.28f : 0.12f, lz = i < 2 ? -0.42f : 0.16f;
+                boxes.add(x, y, z, t, lx, 0, lz, lx + 0.16f, 0.3f, lz + 0.16f, 0xB87870);
+            }
+        } else {
+            boxes.add(x, y, z, t, -0.16f, 0.08f, -0.25f, 0.16f, 0.36f, 0.12f, 0xA8957C);
+            boxes.add(x, y, z, t, -0.11f, 0.26f, 0.1f, 0.11f, 0.48f, 0.32f, 0xB6A48A);
+            boxes.add(x, y, z, t, -0.09f, 0.48f, 0.12f, -0.03f, 0.72f, 0.18f, 0x8E7A62);
+            boxes.add(x, y, z, t, 0.03f, 0.48f, 0.12f, 0.09f, 0.72f, 0.18f, 0x8E7A62);
+            boxes.add(x, y, z, t, -0.06f, 0.22f, -0.31f, 0.06f, 0.32f, -0.25f, 0xF0ECE4);
+            for (int i = 0; i < 4; i++) {
+                float lx = (i & 1) == 0 ? -0.15f : 0.07f, lz = i < 2 ? -0.22f : 0.08f;
+                boxes.add(x, y, z, t, lx, 0, lz, lx + 0.08f, 0.09f, lz + 0.12f, 0x8E7A62);
+            }
         }
     }
 
@@ -341,8 +614,16 @@ final class Renderer implements GLSurfaceView.Renderer {
     }
 
     private void kindle(Stack held) {
-        if (held == null || held.id != Items.FIRE_STARTER) say("Yakmak için ateş çubuğu gerek");
-        else world.set(target[0], target[1], target[2], Blocks.CAMPFIRE_LIT);
+        if (held == null || held.id != Items.FIRE_STARTER) {
+            say("Yakmak için ateş çubuğu gerek");
+            return;
+        }
+        boolean kiln = world.get(target[0], target[1], target[2]) == Blocks.KILN;
+        world.set(target[0], target[1], target[2], kiln ? Blocks.KILN_LIT : Blocks.CAMPFIRE_LIT);
+        if (kiln) {
+            save.kilnLit(target[0], target[1], target[2]);
+            say("Çömlek pişiyor (12 dakika)");
+        }
     }
 
     /** Yanan ateşte birkaç çubuk tutuşturulup meşale olur. */
@@ -363,7 +644,7 @@ final class Renderer implements GLSurfaceView.Renderer {
     }
 
     private void eat() {
-        if (save.vitals.eat(Vitals.BERRY_FOOD)) save.inventory.take(selected);
+        if (save.vitals.eat(Items.food(save.inventory.slots[selected].id))) save.inventory.take(selected);
         else say("Tok karnına yenmez");
     }
 
@@ -383,6 +664,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         if (v.dead()) {
             v.revive();
             spawn();
+            animals.clear();
             say("Öldün! Eşyaların sende kaldı.");
         }
         bushWait -= dt;
@@ -392,6 +674,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             int block = world.get(b[0], b[1], b[2]);
             if (block < 0) continue;        // chunk yüklü değil; sonra bakılır
             if (block == Blocks.BUSH) world.set(b[0], b[1], b[2], Blocks.BERRY_BUSH);
+            if (block == Blocks.KILN_LIT) world.set(b[0], b[1], b[2], Blocks.POT);
             save.forgetBush(b[0], b[1], b[2]);
         }
     }
@@ -519,6 +802,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         Stack inHand = save.inventory.slots[selected];
         GLES30.glUniform1f(uHeld, inHand != null && inHand.id == Blocks.TORCH ? 0.85f : 0);
         world.draw(x, y, z, matrix, uOffset);
+        drawBoxes(x, y, z);
         if (targeting) {
             GLES30.glUseProgram(lineProgram);
             GLES30.glUniformMatrix4fv(lineMatrix, 1, false, matrix, 0);

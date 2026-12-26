@@ -35,6 +35,31 @@ public final class SaveData {
 
     public synchronized void bushPicked(int x, int y, int z) { bushes.put(new Pos(x, y, z), time + REGROW_DAYS); }
 
+    /** Pişirme ateşi çeyrek oyun gününde (12 gerçek dakika) biter; aynı zamanlayıcıyı kullanır. */
+    public synchronized void kilnLit(int x, int y, int z) { bushes.put(new Pos(x, y, z), time + 0.25); }
+
+    private final HashMap<Pos, Work> works = new HashMap<>();
+
+    public synchronized Work work(int x, int y, int z) { return works.get(new Pos(x, y, z)); }
+
+    public synchronized void putWork(int x, int y, int z, Work w) { works.put(new Pos(x, y, z), w); }
+
+    public synchronized void removeWork(int x, int y, int z) { works.remove(new Pos(x, y, z)); }
+
+    public interface WorkVisitor { void visit(int x, int y, int z, Work work); }
+
+    public synchronized void forEachWork(WorkVisitor visitor) {
+        for (Map.Entry<Pos, Work> w : works.entrySet())
+            visitor.visit(w.getKey().x, w.getKey().y, w.getKey().z, w.getValue());
+    }
+
+    /** Sandık ya da çömlek boş mu? */
+    public synchronized boolean empty(int x, int y, int z) {
+        Stack[] c = chests.get(new Pos(x, y, z));
+        if (c != null) for (Stack s : c) if (s != null) return false;
+        return true;
+    }
+
     /** Süresi dolan çalılar, {x, y, z}. */
     public synchronized List<int[]> dueBushes() {
         List<int[]> due = new ArrayList<>();
@@ -100,6 +125,8 @@ public final class SaveData {
             if (version < 5 && id >= 20) id += 2;
             // v6'da üç blok daha.
             if (version < 6 && id >= 22) id += 3;
+            // v7'de altı blok daha.
+            if (version < 7 && id >= 25) id += 6;
             Stack s = id == 0 ? null : new Stack(id, in.readInt(), in.readInt());
             if (i < into.length && id < Items.COUNT) into[i] = s;
         }
@@ -108,7 +135,7 @@ public final class SaveData {
     public synchronized void write(File file) throws IOException {
         File temp = new File(file.getPath() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))) {
-            out.writeInt(6);
+            out.writeInt(7);
             out.writeBoolean(hasPlayer);
             out.writeDouble(x); out.writeDouble(y); out.writeDouble(z);
             out.writeFloat(yaw); out.writeFloat(pitch);
@@ -136,6 +163,14 @@ public final class SaveData {
             for (Map.Entry<Pos, Double> b : bushes.entrySet()) {
                 out.writeInt(b.getKey().x); out.writeInt(b.getKey().y); out.writeInt(b.getKey().z);
                 out.writeDouble(b.getValue());
+            }
+            out.writeInt(works.size());
+            for (Map.Entry<Pos, Work> w : works.entrySet()) {
+                out.writeInt(w.getKey().x); out.writeInt(w.getKey().y); out.writeInt(w.getKey().z);
+                out.writeBoolean(w.getValue().clay);
+                out.writeByte(w.getValue().material);
+                out.writeByte(w.getValue().kind);
+                for (long layer : w.getValue().layers) out.writeLong(layer);
             }
         }
         if (!temp.renameTo(file)) throw new IOException("rename");
@@ -171,7 +206,7 @@ public final class SaveData {
         if (!file.exists()) return s;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
-            if (version < 1 || version > 6) throw new IOException("version");
+            if (version < 1 || version > 7) throw new IOException("version");
             s.hasPlayer = in.readBoolean();
             s.x = in.readDouble(); s.y = in.readDouble(); s.z = in.readDouble();
             s.yaw = in.readFloat(); s.pitch = in.readFloat();
@@ -204,6 +239,13 @@ public final class SaveData {
             if (version >= 5)
                 for (int c = in.readInt(); c > 0; c--)
                     s.bushes.put(new Pos(in.readInt(), in.readInt(), in.readInt()), in.readDouble());
+            if (version >= 7)
+                for (int c = in.readInt(); c > 0; c--) {
+                    Pos p = new Pos(in.readInt(), in.readInt(), in.readInt());
+                    Work w = new Work(in.readBoolean(), in.readByte(), in.readByte());
+                    for (int i = 0; i < w.layers.length; i++) w.layers[i] = in.readLong();
+                    s.works.put(p, w);
+                }
             return s;
         } catch (IOException e) {
             file.renameTo(new File(file.getPath() + ".bozuk"));
