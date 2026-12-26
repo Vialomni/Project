@@ -69,7 +69,7 @@ public final class Mesher {
             for (int z = 0; z < 16; z++)
                 for (int x = 0; x < 16; x++) {
                     int block = v[index(x, y, z)];
-                    if (block == Blocks.TALL_GRASS) cross(x, y, z);
+                    if (block == Blocks.TALL_GRASS || Blocks.bush(block)) cross(x, y, z, block);
                     else if (Blocks.loose(block)) pebble(x, y, z, block);
                 }
         return Arrays.copyOf(out, size);
@@ -95,12 +95,12 @@ public final class Mesher {
     }
 
     /** İki çapraz düzlem, her biri iki yönlü. */
-    private void cross(int x, int y, int z) {
+    private void cross(int x, int y, int z, int block) {
         for (int k = 0; k < 4; k++) {
             int x0 = x * 8 + 1, x1 = x * 8 + 7, z0 = z * 8 + (k < 2 ? 1 : 7), z1 = z * 8 + (k < 2 ? 7 : 1);
             int[][] c = {{x0, y * 8, z0}, {x1, y * 8, z1}, {x1, y * 8 + 8, z1}, {x0, y * 8 + 8, z0}};
             if (size + 32 > out.length) out = Arrays.copyOf(out, out.length * 2);
-            for (int i = 0; i < 4; i++) vertex(c[(k & 1) == 0 ? i : (4 - i) & 3], 0, 235, Blocks.TALL_GRASS);
+            for (int i = 0; i < 4; i++) vertex(c[(k & 1) == 0 ? i : (4 - i) & 3], 0, 235, block);
         }
     }
 

@@ -40,6 +40,21 @@ public final class Textures {
                     }
                 }
                 break;
+            case Blocks.BERRY_BUSH:
+            case Blocks.BUSH:
+                java.util.Arrays.fill(p, 0x002F6B28);
+                for (int y = 3; y < 16; y++)
+                    for (int x = 0; x < 16; x++) {
+                        double dx = (x - 7.5) / 8, dy = (y - 10.0) / 7;
+                        if (dx * dx + dy * dy < 1 && r.nextInt(8) > 0) p[x + y * 16] = color(0x3F7F32, r.nextInt(41) - 20);
+                    }
+                if (layer == Blocks.BERRY_BUSH) {
+                    int[][] at = {{3, 8}, {10, 6}, {6, 11}, {12, 11}, {8, 8}, {4, 13}};
+                    for (int[] b : at)
+                        for (int k = 0; k < 4; k++)
+                            p[b[0] + k % 2 + (b[1] + k / 2) * 16] = color(0xC8283C, k == 0 ? 50 : 0);
+                }
+                break;
             case Blocks.CHEST:
             case Blocks.TEX_CHEST_TOP:
                 for (int y = 0; y < 16; y++)
@@ -82,7 +97,15 @@ public final class Textures {
             return p;
         }
         int[] p = new int[256];
-        if (item == Items.FIBER) {
+        if (item == Items.BERRY) {
+            int[][] at = {{5, 8}, {11, 8}, {8, 12}};
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                    for (int[] b : at)
+                        if (Math.hypot(x - b[0], y - b[1]) < 3.2)
+                            p[x + y * 16] = color(0xC8283C, x < b[0] && y < b[1] ? 60 : 0);
+            for (int y = 2; y < 7; y++) p[8 + y * 16] = color(0x3F7F32, 0);
+        } else if (item == Items.FIBER) {
             for (int k = 0; k < 4; k++)
                 for (int i = 2; i < 14; i++) p[Math.min(15, i + k - 1) + (15 - i + k / 2) * 16] = color(0x8FBF4A, k * 12 - 20);
         } else if (item == Items.ROPE) {

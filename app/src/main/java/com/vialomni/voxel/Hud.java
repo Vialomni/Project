@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import com.vialomni.voxel.core.Blocks;
 import com.vialomni.voxel.core.Inventory;
+import com.vialomni.voxel.core.Vitals;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -82,7 +83,7 @@ final class Hud extends View {
         button(c, up, renderer.flying ? "YUKARI" : "ZIPLA");
         if (renderer.flying) button(c, down, "AŞAĞI");
         button(c, mine, "KIR");
-        button(c, put, renderer.aimsChest ? "AÇ" : "KOY");
+        button(c, put, renderer.action);
         button(c, fly, renderer.flying ? "Yürü" : "Uç");
         button(c, craft, "Yont");
 
@@ -111,6 +112,8 @@ final class Hud extends View {
         }
         slotRect(9);
         button(c, slot, "ENV");
+        vitals(c, u);
+        if (renderer.hurt > 0) c.drawColor(0x55C00000);
         int[] p = renderer.openChest.getAndSet(null);
         if (p != null) {
             release();
@@ -125,6 +128,30 @@ final class Hud extends View {
             c.drawCircle(startX + stickX * 14 * u, startY + stickY * 14 * u, 6 * u, paint);
         }
         postInvalidateDelayed(50);
+    }
+
+    /** Hotbar üstünde can (solda), tokluk (sağda) ve su altında nefes. */
+    private void vitals(Canvas c, float u) {
+        Vitals v = renderer.save.vitals;
+        slotRect(0);
+        float left = slot.left, top = slot.top - 4 * u;
+        slotRect(8);
+        float right = slot.right, width = (right - left) * 0.47f;
+        bar(c, left, top, width, u, v.health / Vitals.MAX, 0xFFD83A3A, "Can " + (int) Math.ceil(v.health));
+        bar(c, right - width, top, width, u, v.hunger / Vitals.MAX, 0xFFD89030, "Tokluk " + (int) Math.ceil(v.hunger));
+        if (v.breath < Vitals.BREATH)
+            bar(c, right - width, top - 4 * u, width, u, v.breath / Vitals.BREATH, 0xFF3A90D8, "Nefes");
+    }
+
+    private void bar(Canvas c, float x, float y, float w, float u, float part, int color, String text) {
+        paint.setColor(0x88000000);
+        c.drawRect(x, y, x + w, y + 3 * u, paint);
+        paint.setColor(color);
+        c.drawRect(x, y, x + w * Math.max(0, Math.min(1, part)), y + 3 * u, paint);
+        paint.setColor(0xFFFFFFFF);
+        paint.setTextSize(2.6f * u);
+        paint.setTextAlign(Paint.Align.CENTER);
+        c.drawText(text, x + w / 2, y + 2.4f * u, paint);
     }
 
     /** Başka ekran açılırken basılı kontrolleri bırakır. */

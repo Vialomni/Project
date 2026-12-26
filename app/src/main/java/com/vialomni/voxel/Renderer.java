@@ -8,6 +8,8 @@ import com.vialomni.voxel.core.DayCycle;
 import com.vialomni.voxel.core.Textures;
 import com.vialomni.voxel.core.Player;
 import com.vialomni.voxel.core.SaveData;
+import com.vialomni.voxel.core.Stack;
+import com.vialomni.voxel.core.Vitals;
 import android.util.Log;
 import java.io.File;
 import java.io.IOException;
@@ -71,7 +73,12 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile boolean jump, down, breaking, flying;
     final AtomicBoolean place = new AtomicBoolean();
     volatile int selected;          // hotbar slot numarası
-    volatile boolean aimsChest;
+    volatile String action = "KOY";
+    volatile String notice = "";
+    volatile float hurt;            // hasar sonrası kırmızı yanıp sönme süresi
+    private boolean aimsChest;
+    private float noticeTime, bushWait;
+    private double lastGame = -1;
     final AtomicReference<int[]> openChest = new AtomicReference<>();
     volatile float progress;
     volatile boolean underwater;
@@ -113,8 +120,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             yaw = save.yaw;
             pitch = save.pitch;
         } else {
-            player.x = player.z = 0.5;
-            player.y = Math.max(new WorldGen(SEED).height(0, 0), 0) + 2;
+            spawn();
         }
     }
 
@@ -204,11 +210,23 @@ final class Renderer implements GLSurfaceView.Renderer {
         breakKey = key;
         progress = 0;
         hint = "";
-        aimsChest = targeting && world.get(target[0], target[1], target[2]) == Blocks.CHEST;
+        int aimed = targeting ? world.get(target[0], target[1], target[2]) : Blocks.AIR;
+        aimsChest = aimed == Blocks.CHEST;
         synchronized (save) {
+            Stack held = save.inventory.slots[selected];
+            boolean food = held != null && held.id == Items.BERRY;
+            action = aimsChest ? "AÇ" : aimed == Blocks.BERRY_BUSH ? "TOPLA" : food ? "YE" : "KOY";
             if (breaking && targeting) mine(dt);
-            if (place.getAndSet(false) && targeting) interact();
+            if (place.getAndSet(false)) {
+                if (aimsChest) openChest.set(new int[]{target[0], target[1], target[2]});
+                else if (aimed == Blocks.BERRY_BUSH) pick();
+                else if (food) eat();
+                else if (targeting) interact();
+            }
+            live(dt);
         }
+        noticeTime -= dt;
+        if (noticeTime > 0) hint = notice;
         save.player(player.x, player.y, player.z, yawNow, pitchNow);
     }
 
@@ -286,15 +304,68 @@ final class Renderer implements GLSurfaceView.Renderer {
         // Altı boşalan ot kaybolur, yerdeki taş envantere girer.
         if (above > 0 && Blocks.loose(above)) {
             world.set(x, y + 1, z, Blocks.AIR);
-            if (above != Blocks.TALL_GRASS) inv.add(above, 1);
+            if (Blocks.bush(above)) inv.add(Blocks.BUSH, 1);
+            else if (above != Blocks.TALL_GRASS) inv.add(above, 1);
         }
     }
 
-    private void interact() {
-        if (aimsChest) {
-            openChest.set(new int[]{target[0], target[1], target[2]});
+    private void say(String text) {
+        notice = text;
+        noticeTime = 2.5f;
+    }
+
+    private void pick() {
+        int count = Rules.berries(random.nextFloat());
+        if (!save.inventory.fits(new int[][]{{Items.BERRY, count}})) {
+            say("Envanter dolu");
             return;
         }
+        save.inventory.add(Items.BERRY, count);
+        world.set(target[0], target[1], target[2], Blocks.BUSH);
+        save.bushPicked(target[0], target[1], target[2]);
+    }
+
+    private void eat() {
+        if (save.vitals.eat(Vitals.BERRY_FOOD)) save.inventory.take(selected);
+        else say("Tok karnına yenmez");
+    }
+
+    /** Açlık, nefes, düşme hasarı, ölüm ve çalıların olgunlaşması. */
+    private void live(float dt) {
+        Vitals v = save.vitals;
+        float before = v.health;
+        double time = save.time();
+        // Dünya yüklenmeden hiçbir şey işlemez.
+        if (world.get((int) Math.floor(player.x), (int) Math.floor(player.y), (int) Math.floor(player.z)) >= 0) {
+            if (lastGame >= 0) v.pass(time - lastGame);
+            v.breathe(dt, underwater && !flying);
+            v.fall(player.fell);
+        }
+        lastGame = time;
+        hurt = v.health < before - 0.01f ? 0.35f : Math.max(0, hurt - dt);
+        if (v.dead()) {
+            v.revive();
+            spawn();
+            say("Öldün! Eşyaların sende kaldı.");
+        }
+        bushWait -= dt;
+        if (bushWait > 0) return;
+        bushWait = 1;
+        for (int[] b : save.dueBushes()) {
+            int block = world.get(b[0], b[1], b[2]);
+            if (block < 0) continue;        // chunk yüklü değil; sonra bakılır
+            if (block == Blocks.BUSH) world.set(b[0], b[1], b[2], Blocks.BERRY_BUSH);
+            save.forgetBush(b[0], b[1], b[2]);
+        }
+    }
+
+    private void spawn() {
+        player.x = player.z = 0.5;
+        player.y = Math.max(new WorldGen(SEED).height(0, 0), 0) + 2;
+        player.settle();
+    }
+
+    private void interact() {
         Inventory inv = save.inventory;
         int slot = selected;
         if (inv.slots[slot] == null || inv.slots[slot].id >= Blocks.COUNT) return;
@@ -308,6 +379,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         if (Blocks.solid(block) && player.overlaps(x, y, z)) return;
         inv.take(slot);
         world.set(x, y, z, (byte) block);
+        if (block == Blocks.BUSH) save.bushPicked(x, y, z);
     }
 
     /** Baltayla kesilen gövdenin üstündeki odun ve yakın yapraklar birlikte düşer. */

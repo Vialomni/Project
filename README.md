@@ -9,6 +9,7 @@ APK: [Releases](https://github.com/Vialomni/Project/releases/latest)
 2. Yürüme, blok kırma/koyma, envanter, kayıt (hazır)
 3. Çakmaktaşı ve taş aletler (hazır)
 4. Slotlu envanter, sepet çantaları, lif/ip, birleştirme, ot sandık (hazır)
-5. Gece-gündüz döngüsü (deneniyor)
+5. Gece-gündüz döngüsü (hazır)
+6. Can, açlık, yiyecek ve hasar (deneniyor)
 
 Metal işleme şimdilik kapsam dışı.

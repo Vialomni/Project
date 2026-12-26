@@ -6,15 +6,18 @@ public final class Blocks {
             LIMESTONE = 6, FLINT_LIMESTONE = 7, SAND = 8, GRAVEL = 9, FLINT_GRAVEL = 10,
             CLAY = 11, WATER = 12, LOG = 13, LEAVES = 14, SNOW = 15,
             LOOSE_STONE = 16, LOOSE_FLINT = 17,
-            TALL_GRASS = 18, CHEST = 19;
-    public static final int COUNT = 20;
+            TALL_GRASS = 18, CHEST = 19,
+            BERRY_BUSH = 20, BUSH = 21;
+    public static final int COUNT = 22;
     /** Doku katmanları: 1..15 blok kimliğiyle aynı, ek olarak aşağıdakiler. */
-    public static final int TEX_GRASS_SIDE = 20, TEX_LOG_TOP = 21, TEX_CHEST_TOP = 22, TEX_COUNT = 23;
+    public static final int TEX_GRASS_SIDE = 22, TEX_LOG_TOP = 23, TEX_CHEST_TOP = 24, TEX_COUNT = 25;
 
     private Blocks() {}
 
     /** Yerde duran küçük parçalar: tam küp değildir. */
-    public static boolean loose(int block) { return block == LOOSE_STONE || block == LOOSE_FLINT || block == TALL_GRASS; }
+    public static boolean loose(int block) { return block == LOOSE_STONE || block == LOOSE_FLINT || block == TALL_GRASS || bush(block); }
+
+    public static boolean bush(int block) { return block == BERRY_BUSH || block == BUSH; }
 
     /** Çarpışılan ve arkasını kapatan tam küp. */
     public static boolean solid(int block) { return block != AIR && block != WATER && !loose(block); }

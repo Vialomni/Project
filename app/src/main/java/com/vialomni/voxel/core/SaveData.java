@@ -1,7 +1,9 @@
 package com.vialomni.voxel.core;
 
 import java.io.*;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Kayıt: değiştirilen bloklar, envanter, sandıklar ve oyuncunun yeri. */
@@ -26,6 +28,22 @@ public final class SaveData {
     public double x, y, z;
     public float yaw, pitch;
     private double time = DayCycle.START;
+    public final Vitals vitals = new Vitals();
+    /** Boş çalıların yeniden meyve vereceği oyun zamanı. */
+    private final HashMap<Pos, Double> bushes = new HashMap<>();
+    private static final double REGROW_DAYS = 2;
+
+    public synchronized void bushPicked(int x, int y, int z) { bushes.put(new Pos(x, y, z), time + REGROW_DAYS); }
+
+    /** Süresi dolan çalılar, {x, y, z}. */
+    public synchronized List<int[]> dueBushes() {
+        List<int[]> due = new ArrayList<>();
+        for (Map.Entry<Pos, Double> b : bushes.entrySet())
+            if (b.getValue() <= time) due.add(new int[]{b.getKey().x, b.getKey().y, b.getKey().z});
+        return due;
+    }
+
+    public synchronized void forgetBush(int x, int y, int z) { bushes.remove(new Pos(x, y, z)); }
 
     public synchronized double time() { return time; }
 
@@ -74,10 +92,12 @@ public final class SaveData {
         }
     }
 
-    private static void readStacks(DataInputStream in, Stack[] into) throws IOException {
+    private static void readStacks(DataInputStream in, Stack[] into, int version) throws IOException {
         int n = in.readInt();
         for (int i = 0; i < n; i++) {
             int id = in.readInt();
+            // v5'te iki yeni blok eklendi; eski eşya kimlikleri (20 ve üstü) iki kaydı.
+            if (version < 5 && id >= 20) id += 2;
             Stack s = id == 0 ? null : new Stack(id, in.readInt(), in.readInt());
             if (i < into.length && id < Items.COUNT) into[i] = s;
         }
@@ -86,11 +106,12 @@ public final class SaveData {
     public synchronized void write(File file) throws IOException {
         File temp = new File(file.getPath() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))) {
-            out.writeInt(4);
+            out.writeInt(5);
             out.writeBoolean(hasPlayer);
             out.writeDouble(x); out.writeDouble(y); out.writeDouble(z);
             out.writeFloat(yaw); out.writeFloat(pitch);
             out.writeDouble(time);
+            out.writeFloat(vitals.health); out.writeFloat(vitals.hunger);
             writeStacks(out, inventory.slots);
             writeStacks(out, inventory.bags);
             writeStacks(out, inventory.grid);
@@ -108,6 +129,11 @@ public final class SaveData {
                     out.writeShort(e.getKey());
                     out.writeByte(e.getValue());
                 }
+            }
+            out.writeInt(bushes.size());
+            for (Map.Entry<Pos, Double> b : bushes.entrySet()) {
+                out.writeInt(b.getKey().x); out.writeInt(b.getKey().y); out.writeInt(b.getKey().z);
+                out.writeDouble(b.getValue());
             }
         }
         if (!temp.renameTo(file)) throw new IOException("rename");
@@ -143,11 +169,15 @@ public final class SaveData {
         if (!file.exists()) return s;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
-            if (version < 1 || version > 4) throw new IOException("version");
+            if (version < 1 || version > 5) throw new IOException("version");
             s.hasPlayer = in.readBoolean();
             s.x = in.readDouble(); s.y = in.readDouble(); s.z = in.readDouble();
             s.yaw = in.readFloat(); s.pitch = in.readFloat();
             if (version >= 4) s.time = in.readDouble();
+            if (version >= 5) {
+                s.vitals.health = in.readFloat();
+                s.vitals.hunger = in.readFloat();
+            }
             if (version < 3) {
                 int n = in.readInt();
                 if (n < 0 || n > 1000) throw new IOException("items");
@@ -156,19 +186,22 @@ public final class SaveData {
                 for (int i = 0; version == 2 && i < n; i++) wear[i] = in.readInt();
                 s.migrate(counts, wear);
             } else {
-                readStacks(in, s.inventory.slots);
-                readStacks(in, s.inventory.bags);
-                readStacks(in, s.inventory.grid);
+                readStacks(in, s.inventory.slots, version);
+                readStacks(in, s.inventory.bags, version);
+                readStacks(in, s.inventory.grid, version);
                 Stack[] held = new Stack[1];
-                readStacks(in, held);
+                readStacks(in, held, version);
                 s.inventory.held = held[0];
                 for (int c = in.readInt(); c > 0; c--)
-                    readStacks(in, s.chest(in.readInt(), in.readInt(), in.readInt()));
+                    readStacks(in, s.chest(in.readInt(), in.readInt(), in.readInt()), version);
             }
             for (int c = in.readInt(); c > 0; c--) {
                 int cx = in.readInt(), cy = in.readInt(), cz = in.readInt();
                 for (int e = in.readInt(); e > 0; e--) s.edit(cx, cy, cz, in.readShort(), in.readByte());
             }
+            if (version >= 5)
+                for (int c = in.readInt(); c > 0; c--)
+                    s.bushes.put(new Pos(in.readInt(), in.readInt(), in.readInt()), in.readDouble());
             return s;
         } catch (IOException e) {
             file.renameTo(new File(file.getPath() + ".bozuk"));

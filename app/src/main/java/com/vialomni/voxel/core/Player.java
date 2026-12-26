@@ -12,17 +12,24 @@ public final class Player {
 
     public double x, y, z, vy;
     public boolean grounded;
+    /** Bu karede yere çarpıldıysa düşülen yükseklik, yoksa 0. */
+    public double fell;
+    private double peak = -1e9;
+
+    /** Işınlanma sonrası eski yükseklik düşme sayılmasın. */
+    public void settle() { peak = y; vy = 0; }
 
     private static int floor(double v) { return (int) Math.floor(v); }
 
     public void update(Blockmap map, float dt, double wx, double wz, boolean jump, boolean down, boolean flying) {
+        fell = 0;
         // Altındaki chunk henüz yoksa boşluğa düşme.
         if (map.get(floor(x), floor(y), floor(z)) < 0) return;
         // Bir bloğun içinde kaldıysa (ör. ağacın içinde doğma) yukarı çıkar.
         int feet = map.get(floor(x), floor(y), floor(z)), head = map.get(floor(x), floor(y + 1.5), floor(z));
         if (feet > 0 && Blocks.solid(feet) || head > 0 && Blocks.solid(head)) {
             y = Math.floor(y) + 1 + EPS;
-            vy = 0;
+            settle();
             return;
         }
         boolean water = map.get(floor(x), floor(y + 0.5), floor(z)) == Blocks.WATER;
@@ -45,6 +52,12 @@ public final class Player {
             move(map, 2, dz / steps);
             move(map, 1, dy / steps);
         }
+        // Uçarken ya da suya girince düşme sıfırlanır.
+        if (flying || water || map.get(floor(x), floor(y + 0.5), floor(z)) == Blocks.WATER) peak = y;
+        else if (grounded) {
+            fell = Math.max(0, peak - y);
+            peak = y;
+        } else peak = Math.max(peak, y);
     }
 
     private void move(Blockmap map, int axis, double d) {

@@ -18,6 +18,7 @@ public final class Rules {
     public static float breakTime(int block, int item) {
         int kind = Items.kind(item);
         float speed = Items.isTool(item) && Items.material(item) == Items.FLINT ? 1.35f : 1f;
+        if (Blocks.bush(block)) return 0.6f;
         if (Blocks.loose(block)) return 0.15f;
         if (rock(block)) return kind == Items.PICK ? 1.8f / speed : -1;
         if (block == Blocks.LOG) return kind == Items.AXE ? 2.4f / speed : -1;
@@ -26,6 +27,9 @@ public final class Rules {
         if (block == Blocks.CHEST) return kind == Items.AXE ? 0.6f : 1.5f;
         return 1f;
     }
+
+    /** Olgun bir çalıdan toplanan meyve sayısı. */
+    public static int berries(float roll) { return roll < 0.5f ? 2 : 3; }
 
     /** Alet bu blokta aşınır mı? */
     public static boolean wears(int block, int item) {
@@ -41,6 +45,8 @@ public final class Rules {
             return Items.kind(item) == Items.KNIFE ? new int[][]{{Items.FIBER, roll < 0.3f ? 2 : 1}} : new int[0][];
         if (block == Blocks.LEAVES)
             return new int[][]{{roll < (Items.kind(item) == Items.KNIFE ? 0.8f : 0.3f) ? Items.STICK : Blocks.LEAVES, 1}};
+        if (block == Blocks.BERRY_BUSH)
+            return new int[][]{{Blocks.BUSH, 1}, {Items.BERRY, berries(roll)}};
         if (block == Blocks.GRASS) return new int[][]{{Blocks.DIRT, 1}};
         if (block == Blocks.FLINT_GRAVEL) return new int[][]{{Blocks.GRAVEL, 1}, {Blocks.LOOSE_FLINT, 1}};
         if (block == Blocks.FLINT_LIMESTONE) return new int[][]{{Blocks.LIMESTONE, 1}, {Blocks.LOOSE_FLINT, 1}};
