@@ -32,7 +32,8 @@ public final class Mesher {
                         int at = index(0, 0, 0) + d * STRIDE[a] + i * STRIDE[ua] + j * STRIDE[va];
                         int block = v[at], n = at + s * STRIDE[a];
                         int key = 0;
-                        if (block != Blocks.AIR && v[n] == Blocks.AIR) {
+                        // Su altındaki zemin de görünsün diye suya bakan katı yüzler de çizilir.
+                        if (block != Blocks.AIR && (v[n] == Blocks.AIR || v[n] == Blocks.WATER && block != Blocks.WATER)) {
                             int u = STRIDE[ua], w = STRIDE[va];
                             int ao = ao(v, n, -u, -w) | ao(v, n, u, -w) << 2
                                     | ao(v, n, u, w) << 4 | ao(v, n, -u, w) << 6;
@@ -67,10 +68,10 @@ public final class Mesher {
     }
 
     private static int ao(byte[] v, int n, int du, int dv) {
-        int s1 = v[n + du] != Blocks.AIR ? 1 : 0;
-        int s2 = v[n + dv] != Blocks.AIR ? 1 : 0;
+        int s1 = Blocks.solid(v[n + du]) ? 1 : 0;
+        int s2 = Blocks.solid(v[n + dv]) ? 1 : 0;
         if (s1 + s2 == 2) return 0;
-        return 3 - s1 - s2 - (v[n + du + dv] != Blocks.AIR ? 1 : 0);
+        return 3 - s1 - s2 - (Blocks.solid(v[n + du + dv]) ? 1 : 0);
     }
 
     private void quad(int face, int a, int ua, int va, int plane, int i, int j, int w, int h,

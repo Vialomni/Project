@@ -11,6 +11,19 @@ public final class Blocks {
 
     private Blocks() {}
 
+    /** İçinden geçilebilen ve arkasını göstermeyen: hava ve su. */
+    public static boolean solid(int block) { return block != AIR && block != WATER; }
+
+    /** Elle kırma süresi, saniye. */
+    public static float hardness(int block) {
+        switch (block) {
+            case LEAVES: return 0.3f;
+            case GRASS: case DIRT: case SAND: case GRAVEL: case FLINT_GRAVEL: case CLAY: case SNOW: return 0.6f;
+            case LOG: return 1.5f;
+            default: return 2.2f;
+        }
+    }
+
     /** face: 0=-X 1=+X 2=-Y 3=+Y 4=-Z 5=+Z */
     public static int texture(int block, int face) {
         if (block == GRASS) return face == 3 ? GRASS : face == 2 ? DIRT : TEX_GRASS_SIDE;

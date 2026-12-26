@@ -3,6 +3,7 @@ package com.vialomni.voxel;
 import android.opengl.GLES30;
 import com.vialomni.voxel.core.Blocks;
 import com.vialomni.voxel.core.Mesher;
+import com.vialomni.voxel.core.SaveData;
 import com.vialomni.voxel.core.Visibility;
 import com.vialomni.voxel.core.WorldGen;
 
@@ -30,7 +31,7 @@ final class World {
         byte[] blocks;          // hava chunk'larında paylaşılan boş dizi
         boolean meshing, meshed;
         long visibility = Visibility.ALL;
-        int vao, vbo, quads, seen;
+        int vao, vbo, quads, seen, version;
 
         Chunk(int cx, int cy, int cz) { this.cx = cx; this.cy = cy; this.cz = cz; }
     }
@@ -39,6 +40,7 @@ final class World {
         Chunk chunk;
         byte[] blocks, mesh;
         long visibility;
+        int version;
     }
 
     private static final byte[] EMPTY = new byte[4096];
@@ -61,7 +63,12 @@ final class World {
     private int offsetRadius, indexBuffer, pending, frame;
     int drawn, quads;
 
-    World(WorldGen gen) { this.gen = gen; }
+    private final SaveData save;
+
+    World(WorldGen gen, SaveData save) {
+        this.gen = gen;
+        this.save = save;
+    }
 
     /** GL bağlamı yenilendiğinde eski tamponlar geçersizdir. */
     void reset(int indexBuffer) {
@@ -129,13 +136,31 @@ final class World {
             c.meshed = true;
             return;
         }
+        byte[] volume = volume(c);
+        if (volume == null) return;
+        c.meshing = true;
+        pending++;
+        byte[] blocks = c.blocks;
+        int version = c.version;
+        workers.execute(() -> {
+            Result r = new Result();
+            r.chunk = c;
+            r.version = version;
+            r.mesh = mesher.get().build(volume);
+            r.visibility = Visibility.compute(blocks);
+            done.add(r);
+        });
+    }
+
+    /** Chunk ve çevresi; komşulardan biri hazır değilse null. */
+    private byte[] volume(Chunk c) {
         Chunk[] near = new Chunk[27];
         for (int i = 0; i < 27; i++) {
             Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
             if (n == null || n.blocks == null) {
                 // Köşe komşuları yarıçap dışında kalabilir; eksik olanı iste.
                 if (n == null) generate(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1);
-                return;
+                return null;
             }
             near[i] = n;
         }
@@ -149,16 +174,7 @@ final class World {
                 System.arraycopy(near[row + 1].blocks, from, volume, to + 1, 16);
                 volume[to + 17] = near[row + 2].blocks[from];
             }
-        c.meshing = true;
-        pending++;
-        byte[] blocks = c.blocks;
-        workers.execute(() -> {
-            Result r = new Result();
-            r.chunk = c;
-            r.mesh = mesher.get().build(volume);
-            r.visibility = Visibility.compute(blocks);
-            done.add(r);
-        });
+        return volume;
     }
 
     private void upload() {
@@ -173,16 +189,32 @@ final class World {
             }
             pending = Math.max(0, pending - 1);
             if (r.mesh == null) {
-                c.blocks = r.blocks;
+                c.blocks = save.apply(c.cx, c.cy, c.cz, r.blocks);
                 continue;
             }
             c.meshing = false;
+            // Mesh hazırlanırken blok değiştiyse sonuç eskidir.
+            if (r.version != c.version) continue;
+            if (store(c, r.mesh, r.visibility)) uploads++;
+        }
+    }
+
+    private void free(Chunk c) {
+        if (c.vao != 0) {
+            GLES30.glDeleteVertexArrays(1, new int[]{c.vao}, 0);
+            GLES30.glDeleteBuffers(1, new int[]{c.vbo}, 0);
+            c.vao = c.vbo = 0;
+        }
+    }
+
+    private boolean store(Chunk c, byte[] mesh, long visibility) {
+            free(c);
             c.meshed = true;
-            c.visibility = r.visibility;
-            c.quads = r.mesh.length / 32;
-            if (c.quads == 0) continue;
-            ByteBuffer data = ByteBuffer.allocateDirect(r.mesh.length).order(ByteOrder.nativeOrder());
-            data.put(r.mesh).position(0);
+            c.visibility = visibility;
+            c.quads = mesh.length / 32;
+            if (c.quads == 0) return false;
+            ByteBuffer data = ByteBuffer.allocateDirect(mesh.length).order(ByteOrder.nativeOrder());
+            data.put(mesh).position(0);
             int[] id = new int[1];
             GLES30.glGenVertexArrays(1, id, 0);
             c.vao = id[0];
@@ -190,15 +222,50 @@ final class World {
             c.vbo = id[0];
             GLES30.glBindVertexArray(c.vao);
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, c.vbo);
-            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, r.mesh.length, data, GLES30.GL_STATIC_DRAW);
+            GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, mesh.length, data, GLES30.GL_STATIC_DRAW);
             GLES30.glEnableVertexAttribArray(0);
             GLES30.glVertexAttribPointer(0, 4, GLES30.GL_UNSIGNED_BYTE, false, 8, 0);
             GLES30.glEnableVertexAttribArray(1);
             GLES30.glVertexAttribPointer(1, 4, GLES30.GL_UNSIGNED_BYTE, false, 8, 4);
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, indexBuffer);
             GLES30.glBindVertexArray(0);
-            uploads++;
+            return true;
+    }
+
+    /** Yüklü olmayan yer için -1. */
+    int get(int x, int y, int z) {
+        Chunk c = chunks.get(key(x >> 4, y >> 4, z >> 4));
+        if (c == null || c.blocks == null) return -1;
+        return c.blocks[(x & 15) | (z & 15) << 4 | (y & 15) << 8];
+    }
+
+    void set(int x, int y, int z, byte block) {
+        Chunk c = chunks.get(key(x >> 4, y >> 4, z >> 4));
+        if (c == null || c.blocks == null) return;
+        int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
+        // Arka plan işleri eski diziyi okuyor olabilir, bu yüzden kopyası değiştirilir.
+        byte[] copy = c.blocks.clone();
+        copy[index] = block;
+        c.blocks = copy;
+        save.edit(c.cx, c.cy, c.cz, index, block);
+        // Sınırdaki bir blok komşu chunk'ların yüzlerini ve gölgesini de etkiler.
+        for (int dx = (x & 15) == 0 ? -1 : 0; dx <= ((x & 15) == 15 ? 1 : 0); dx++)
+            for (int dy = (y & 15) == 0 ? -1 : 0; dy <= ((y & 15) == 15 ? 1 : 0); dy++)
+                for (int dz = (z & 15) == 0 ? -1 : 0; dz <= ((z & 15) == 15 ? 1 : 0); dz++)
+                    remesh(chunks.get(key(c.cx + dx, c.cy + dy, c.cz + dz)));
+    }
+
+    /** Değişen chunk beklemeden yeniden kurulur, böylece delik ya da gecikme görünmez. */
+    private void remesh(Chunk c) {
+        if (c == null || c.blocks == null) return;
+        c.version++;
+        if (!c.meshed) return;
+        byte[] volume = volume(c);
+        if (volume == null) {
+            c.meshed = false;
+            return;
         }
+        store(c, mesher.get().build(volume), Visibility.compute(c.blocks));
     }
 
     private void unload(int cx, int cy, int cz, int radius) {
@@ -206,10 +273,7 @@ final class World {
             Chunk c = it.next();
             if (Math.abs(c.cx - cx) > radius + 3 || Math.abs(c.cz - cz) > radius + 3
                     || Math.abs(c.cy - cy) > VERTICAL + 3) {
-                if (c.vao != 0) {
-                    GLES30.glDeleteVertexArrays(1, new int[]{c.vao}, 0);
-                    GLES30.glDeleteBuffers(1, new int[]{c.vbo}, 0);
-                }
+                free(c);
                 it.remove();
             }
         }

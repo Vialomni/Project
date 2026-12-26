@@ -2,33 +2,65 @@ package com.vialomni.voxel;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Bitmap;
+import com.vialomni.voxel.core.Blocks;
+import com.vialomni.voxel.core.Textures;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Sol yarı: hareket çubuğu. Sağ yarı: bakış. Düğmeler: yukarı, aşağı, mesafe, kalite. */
+/** Sol yarı: hareket çubuğu. Sağ yarı: bakış. Altta envanter çubuğu. */
 @SuppressLint("ViewConstructor")
 final class Hud extends View {
     private final Renderer renderer;
     private final GameView game;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF up = new RectF(), down = new RectF(), dist = new RectF(), quality = new RectF();
-    private int moveId = -1, lookId = -1, upId = -1, downId = -1;
+    private final RectF up = new RectF(), down = new RectF(), dist = new RectF(), quality = new RectF(),
+            mine = new RectF(), put = new RectF(), fly = new RectF(), slot = new RectF();
+    private final Bitmap[] icons = new Bitmap[Blocks.COUNT];
+    private final int[] slots = new int[Blocks.COUNT];
+    private int slotCount;
+    private float slotSize;
+    private int moveId = -1, lookId = -1, upId = -1, downId = -1, mineId = -1;
+    private float mineX, mineY;
     private float startX, startY, stickX, stickY, lookX, lookY;
 
     Hud(Context context, Renderer renderer, GameView game) {
         super(context);
         this.renderer = renderer;
         this.game = game;
+        for (int b = 1; b < Blocks.COUNT; b++) {
+            icons[b] = Bitmap.createBitmap(Textures.make(Blocks.texture(b, 0)), 16, 16, Bitmap.Config.ARGB_8888);
+        }
+        paint.setFilterBitmap(false);
+    }
+
+    /** Envanterde bulunan blok türlerini alt çubuğa dizer. */
+    private void layoutSlots() {
+        slotCount = 0;
+        for (int b = 1; b < Blocks.COUNT; b++) if (renderer.save.count(b) > 0) slots[slotCount++] = b;
+        if (renderer.selected == Blocks.AIR || renderer.save.count(renderer.selected) == 0) {
+            renderer.selected = slotCount > 0 ? slots[0] : Blocks.AIR;
+        }
+        float u = Math.min(getWidth(), getHeight()) / 100f;
+        slotSize = Math.min(11 * u, (getWidth() - 100 * u) / Math.max(1, slotCount));
+    }
+
+    private void slotRect(int i) {
+        float left = getWidth() / 2f - slotCount * slotSize / 2 + i * slotSize;
+        slot.set(left, getHeight() - slotSize - 8, left + slotSize, getHeight() - 8);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         float u = Math.min(w, h) / 100f;
-        up.set(w - 20 * u, h - 40 * u, w - 4 * u, h - 24 * u);
-        down.set(w - 20 * u, h - 20 * u, w - 4 * u, h - 4 * u);
+        up.set(w - 22 * u, h - 22 * u, w - 4 * u, h - 4 * u);
+        down.set(w - 22 * u, h - 42 * u, w - 4 * u, h - 24 * u);
+        mine.set(w - 44 * u, h - 32 * u, w - 26 * u, h - 14 * u);
+        put.set(w - 22 * u, h - 64 * u, w - 4 * u, h - 46 * u);
+        fly.set(w - 30 * u, 26 * u, w - 4 * u, 35 * u);
         dist.set(w - 30 * u, 4 * u, w - 4 * u, 13 * u);
         quality.set(w - 30 * u, 15 * u, w - 4 * u, 24 * u);
     }
@@ -52,8 +84,35 @@ final class Hud extends View {
         c.drawText(renderer.status, 4 * u, 8 * u, paint);
         c.drawText(renderer.position, 4 * u, 13 * u, paint);
         paint.clearShadowLayer();
-        button(c, up, "YUKARI");
-        button(c, down, "AŞAĞI");
+        if (renderer.underwater) c.drawColor(0x552060C0);
+        button(c, up, renderer.flying ? "YUKARI" : "ZIPLA");
+        if (renderer.flying) button(c, down, "AŞAĞI");
+        button(c, mine, "KIR");
+        button(c, put, "KOY");
+        button(c, fly, renderer.flying ? "Yürü" : "Uç");
+
+        float cx = getWidth() / 2f, cy = getHeight() / 2f;
+        paint.setColor(0xFFFFFFFF);
+        c.drawRect(cx - 2 * u, cy - 0.25f * u, cx + 2 * u, cy + 0.25f * u, paint);
+        c.drawRect(cx - 0.25f * u, cy - 2 * u, cx + 0.25f * u, cy + 2 * u, paint);
+        if (renderer.progress > 0) {
+            c.drawRect(cx - 8 * u, cy + 5 * u, cx - 8 * u + 16 * u * Math.min(1, renderer.progress), cy + 6.5f * u, paint);
+        }
+
+        layoutSlots();
+        for (int i = 0; i < slotCount; i++) {
+            slotRect(i);
+            paint.setColor(slots[i] == renderer.selected ? 0xFFFFFFFF : 0x88000000);
+            c.drawRect(slot, paint);
+            slot.inset(slotSize * 0.1f, slotSize * 0.1f);
+            paint.setColor(0xFFFFFFFF);
+            c.drawBitmap(icons[slots[i]], null, slot, paint);
+            paint.setTextSize(slotSize * 0.32f);
+            paint.setTextAlign(Paint.Align.RIGHT);
+            paint.setShadowLayer(3, 1, 1, 0xFF000000);
+            c.drawText(String.valueOf(renderer.save.count(slots[i])), slot.right, slot.bottom, paint);
+            paint.clearShadowLayer();
+        }
         button(c, dist, "Mesafe: " + renderer.radius);
         button(c, quality, "Kalite: %" + Math.round(game.scale * 100));
         if (moveId >= 0) {
@@ -61,7 +120,7 @@ final class Hud extends View {
             c.drawCircle(startX, startY, 14 * u, paint);
             c.drawCircle(startX + stickX * 14 * u, startY + stickY * 14 * u, 6 * u, paint);
         }
-        postInvalidateDelayed(200);
+        postInvalidateDelayed(50);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -72,8 +131,21 @@ final class Hud extends View {
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             float x = e.getX(index), y = e.getY(index);
             int id = e.getPointerId(index);
-            if (up.contains(x, y)) upId = id;
-            else if (down.contains(x, y)) downId = id;
+            int tapped = -1;
+            layoutSlots();
+            for (int i = 0; i < slotCount; i++) {
+                slotRect(i);
+                if (slot.contains(x, y)) tapped = slots[i];
+            }
+            if (tapped >= 0) renderer.selected = tapped;
+            else if (up.contains(x, y)) upId = id;
+            else if (renderer.flying && down.contains(x, y)) downId = id;
+            else if (mine.contains(x, y)) {
+                mineId = id;
+                mineX = x;
+                mineY = y;
+            } else if (put.contains(x, y)) renderer.place.set(true);
+            else if (fly.contains(x, y)) renderer.flying = !renderer.flying;
             else if (dist.contains(x, y)) renderer.radius = renderer.radius >= 6 ? 3 : renderer.radius + 1;
             else if (quality.contains(x, y)) {
                 game.scale = game.scale > 0.9f ? 0.5f : game.scale > 0.6f ? 1f : 0.7f;
@@ -97,6 +169,11 @@ final class Hud extends View {
                     renderer.look(e.getX(i) - lookX, e.getY(i) - lookY, getWidth());
                     lookX = e.getX(i);
                     lookY = e.getY(i);
+                } else if (id == mineId) {
+                    // KIR basılıyken aynı parmakla bakış da döndürülebilir.
+                    renderer.look(e.getX(i) - mineX, e.getY(i) - mineY, getWidth());
+                    mineX = e.getX(i);
+                    mineY = e.getY(i);
                 }
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
@@ -110,10 +187,13 @@ final class Hud extends View {
             if (all || id == lookId) lookId = -1;
             if (all || id == upId) upId = -1;
             if (all || id == downId) downId = -1;
+            if (all || id == mineId) mineId = -1;
         }
         renderer.moveX = stickX;
         renderer.moveZ = -stickY;
-        renderer.moveY = (upId >= 0 ? 1 : 0) - (downId >= 0 ? 1 : 0);
+        renderer.jump = upId >= 0;
+        renderer.down = downId >= 0;
+        renderer.breaking = mineId >= 0;
         invalidate();
         return true;
     }

@@ -5,6 +5,13 @@ import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
 import com.vialomni.voxel.core.Blocks;
 import com.vialomni.voxel.core.Textures;
+import com.vialomni.voxel.core.Player;
+import com.vialomni.voxel.core.SaveData;
+import android.util.Log;
+import java.io.File;
+import java.io.IOException;
+import java.nio.FloatBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.vialomni.voxel.core.WorldGen;
 
 import java.nio.ByteBuffer;
@@ -47,21 +54,55 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "}\n";
     private static final long SEED = 2026;
 
-    volatile float moveX, moveY, moveZ;
+    volatile float moveX, moveZ;
+    volatile boolean jump, down, breaking, flying;
+    final AtomicBoolean place = new AtomicBoolean();
+    volatile int selected = Blocks.AIR;
+    volatile float progress;
+    volatile boolean underwater;
     volatile int radius = 4;
     volatile String status = "Dünya hazırlanıyor...", position = "";
     private volatile float yaw = 0.7f, pitch = -0.35f;
 
-    private final World world = new World(new WorldGen(SEED));
+    final SaveData save;
+    private final World world;
+    private final Player player = new Player();
+    private final int[] target = new int[6];
+    private boolean targeting;
+    private float breakTime, placeWait;
+    private long breakKey, saveTime;
+    private int lineProgram, lineMatrix, lineOffset;
+    private FloatBuffer cube;
     private final float[] projection = new float[16], view = new float[16], matrix = new float[16];
-    private double x = 0.5, y, z = 0.5;
     private float aspect = 1;
     private int program, uMatrix, uOffset, uFar;
     private long lastTime, statTime;
     private int frames;
 
-    Renderer() {
-        y = Math.max(new WorldGen(SEED).height(0, 0), 0) + 14;
+    private final File file;
+
+    Renderer(File file) {
+        this.file = file;
+        save = SaveData.load(file);
+        world = new World(new WorldGen(SEED), save);
+        if (save.hasPlayer) {
+            player.x = save.x;
+            player.y = save.y;
+            player.z = save.z;
+            yaw = save.yaw;
+            pitch = save.pitch;
+        } else {
+            player.x = player.z = 0.5;
+            player.y = Math.max(new WorldGen(SEED).height(0, 0), 0) + 2;
+        }
+    }
+
+    void persist() {
+        try {
+            save.write(file);
+        } catch (IOException e) {
+            Log.e("TasDevri", "Kayıt yazılamadı", e);
+        }
     }
 
     synchronized void look(float dx, float dy, int width) {
@@ -94,6 +135,71 @@ final class Renderer implements GLSurfaceView.Renderer {
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, id[0]);
         GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, quads * 12, data, GLES30.GL_STATIC_DRAW);
         world.reset(id[0]);
+        lines();
+    }
+
+    private void lines() {
+        lineProgram = GLES30.glCreateProgram();
+        GLES30.glAttachShader(lineProgram, shader(GLES30.GL_VERTEX_SHADER,
+                "#version 300 es\nlayout(location=0) in vec3 aPos;\nuniform mat4 uMatrix;\nuniform vec3 uOffset;\n"
+                + "void main() { gl_Position = uMatrix * vec4(aPos + uOffset, 1.0); }\n"));
+        GLES30.glAttachShader(lineProgram, shader(GLES30.GL_FRAGMENT_SHADER,
+                "#version 300 es\nprecision mediump float;\nout vec4 color;\n"
+                + "void main() { color = vec4(0.05, 0.05, 0.05, 1.0); }\n"));
+        GLES30.glLinkProgram(lineProgram);
+        lineMatrix = GLES30.glGetUniformLocation(lineProgram, "uMatrix");
+        lineOffset = GLES30.glGetUniformLocation(lineProgram, "uOffset");
+        // Seçili bloğun 12 kenarı, bloktan çok az büyük.
+        cube = ByteBuffer.allocateDirect(72 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        for (int axis = 0; axis < 3; axis++)
+            for (int corner = 0; corner < 4; corner++)
+                for (int end = 0; end < 2; end++) {
+                    float[] p = new float[3];
+                    p[axis] = end;
+                    p[(axis + 1) % 3] = corner & 1;
+                    p[(axis + 2) % 3] = corner >> 1;
+                    for (float v : p) cube.put(v * 1.004f - 0.002f);
+                }
+        cube.position(0);
+    }
+
+    private void play(float dt, float yawNow, float pitchNow) {
+        double sin = Math.sin(yawNow), cos = Math.cos(yawNow);
+        double wx = sin * moveZ - cos * moveX, wz = cos * moveZ + sin * moveX;
+        player.update(world::get, dt, wx, wz, jump, down, flying);
+        underwater = world.get((int) Math.floor(player.x), (int) Math.floor(player.y + Player.EYE),
+                (int) Math.floor(player.z)) == Blocks.WATER;
+
+        double cp = Math.cos(pitchNow);
+        targeting = Player.raycast(world::get, player.x, player.y + Player.EYE, player.z,
+                sin * cp, Math.sin(pitchNow), cos * cp, 5, target);
+
+        long key = targeting ? target[0] * 73856093L ^ target[1] * 19349663L ^ target[2] * 83492791L : 0;
+        if (!breaking || !targeting || key != breakKey) breakTime = 0;
+        breakKey = key;
+        progress = 0;
+        if (breaking && targeting) {
+            int block = world.get(target[0], target[1], target[2]);
+            breakTime += dt;
+            progress = breakTime / Blocks.hardness(block);
+            if (progress >= 1) {
+                world.set(target[0], target[1], target[2], Blocks.AIR);
+                save.add(block == Blocks.GRASS ? Blocks.DIRT : block, 1);
+                breakTime = progress = 0;
+                targeting = false;
+            }
+        }
+
+        if (place.getAndSet(false) && targeting) {
+            int x = target[3], y = target[4], z = target[5], block = selected;
+            int old = world.get(x, y, z);
+            if (block != Blocks.AIR && (old == Blocks.AIR || old == Blocks.WATER)
+                    && !player.overlaps(x, y, z) && save.count(block) > 0) {
+                save.add(block, -1);
+                world.set(x, y, z, (byte) block);
+            }
+        }
+        save.player(player.x, player.y, player.z, yawNow, pitchNow);
     }
 
     private static int shader(int type, String source) {
@@ -135,11 +241,13 @@ final class Renderer implements GLSurfaceView.Renderer {
         lastTime = now;
 
         float yawNow = yaw, pitchNow = pitch;
+        play(dt, yawNow, pitchNow);
+        if (now - saveTime > 30_000_000_000L) {
+            if (saveTime != 0) persist();
+            saveTime = now;
+        }
+        double x = player.x, y = player.y + Player.EYE, z = player.z;
         double sin = Math.sin(yawNow), cos = Math.cos(yawNow);
-        double speed = 14 * dt;
-        x += (sin * moveZ - cos * moveX) * speed;
-        z += (cos * moveZ + sin * moveX) * speed;
-        y += moveY * speed;
 
         int r = radius;
         float far = r * 16;
@@ -160,6 +268,16 @@ final class Renderer implements GLSurfaceView.Renderer {
         GLES30.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0);
         GLES30.glUniform1f(uFar, far);
         world.draw(x, y, z, matrix, uOffset);
+        if (targeting) {
+            GLES30.glUseProgram(lineProgram);
+            GLES30.glUniformMatrix4fv(lineMatrix, 1, false, matrix, 0);
+            GLES30.glUniform3f(lineOffset, (float) (target[0] - x), (float) (target[1] - y), (float) (target[2] - z));
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0);
+            GLES30.glEnableVertexAttribArray(0);
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, cube);
+            GLES30.glDrawArrays(GLES30.GL_LINES, 0, 24);
+            GLES30.glDisableVertexAttribArray(0);
+        }
 
         frames++;
         if (now - statTime > 500_000_000L) {

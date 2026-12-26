@@ -5,15 +5,17 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import java.io.File;
 
 public class MainActivity extends Activity {
     private GameView game;
+    private Renderer renderer;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        Renderer renderer = new Renderer();
+        renderer = new Renderer(new File(getFilesDir(), "dunya.sav"));
         game = new GameView(this, renderer);
         FrameLayout root = new FrameLayout(this);
         root.addView(game);
@@ -33,6 +35,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         game.onPause();
+        renderer.persist();
     }
 
     @Override

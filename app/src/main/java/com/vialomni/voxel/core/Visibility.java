@@ -15,7 +15,7 @@ public final class Visibility {
         int[] stack = new int[4096];
         long result = 0;
         for (int start = 0; start < 4096; start++) {
-            if (seen[start] || blocks[start] != Blocks.AIR) continue;
+            if (seen[start] || Blocks.solid(blocks[start])) continue;
             int n = 0, faces = 0;
             stack[n++] = start;
             seen[start] = true;
@@ -31,7 +31,7 @@ public final class Visibility {
                         continue;
                     }
                     int next = i + ((f & 1) == 0 ? -step : step);
-                    if (!seen[next] && blocks[next] == Blocks.AIR) {
+                    if (!seen[next] && !Blocks.solid(blocks[next])) {
                         seen[next] = true;
                         stack[n++] = next;
                     }

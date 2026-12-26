@@ -6,7 +6,7 @@ APK: [Releases](https://github.com/Vialomni/Project/releases/latest)
 
 ## Plan
 1. Dünya üretimi, blok türleri, dokular (hazır)
-2. Yürüme, blok kırma/koyma, envanter
+2. Yürüme, blok kırma/koyma, envanter, kayıt (hazır)
 3. Çakmaktaşı ve taş aletler
 
 Metal işleme şimdilik kapsam dışı.
