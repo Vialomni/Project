@@ -89,6 +89,7 @@ final class InventoryView extends View {
                 Icons.slot(c, out, recipe == null ? null : new Stack(recipe.result, recipe.count, 0), 0xFF8A6A3A);
                 if (recipe != null) text(c, Items.name(recipe.result), getWidth() - 3 * u, 75 * u, 3.5f, Paint.Align.RIGHT);
             }
+            text(c, "4 kuru ot + 3 çubuk = kamp ateşi   ·   3 çubuk = ateş çubuğu", 3 * u, 76 * u, 3.5f, Paint.Align.LEFT);
             text(c, "3 lif = ip   ·   4 ip = sepet   ·   6 ip + 4 çubuk = sandık", 3 * u, 82 * u, 3.5f, Paint.Align.LEFT);
             text(c, "Bıçak: başlık + çubuk   ·   Diğer aletler: başlık + çubuk + ip", 3 * u, 88 * u, 3.5f, Paint.Align.LEFT);
             text(c, "Dokun: al/bırak   ·   Basılı tut: yarısını al / bir tane bırak", 3 * u, 94 * u, 3.5f, Paint.Align.LEFT);

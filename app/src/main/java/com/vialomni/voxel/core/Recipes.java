@@ -23,6 +23,8 @@ public final class Recipes {
         ALL.add(new Recipe(Items.ROPE, 1, new int[]{Items.FIBER, 3}));
         ALL.add(new Recipe(Items.BASKET, 1, new int[]{Items.ROPE, 4}));
         ALL.add(new Recipe(Blocks.CHEST, 1, new int[]{Items.ROPE, 6}, new int[]{Items.STICK, 4}));
+        ALL.add(new Recipe(Blocks.CAMPFIRE, 1, new int[]{Items.DRY_GRASS, 4}, new int[]{Items.STICK, 3}));
+        ALL.add(new Recipe(Items.FIRE_STARTER, 1, new int[]{Items.STICK, 3}));
         for (int m = 0; m < 2; m++)
             for (int k = 0; k < 4; k++) {
                 int[] head = {Items.head(m, k), 1}, stick = {Items.STICK, 1}, rope = {Items.ROPE, 1};

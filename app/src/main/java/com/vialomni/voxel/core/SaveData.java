@@ -98,6 +98,8 @@ public final class SaveData {
             int id = in.readInt();
             // v5'te iki yeni blok eklendi; eski eşya kimlikleri (20 ve üstü) iki kaydı.
             if (version < 5 && id >= 20) id += 2;
+            // v6'da üç blok daha.
+            if (version < 6 && id >= 22) id += 3;
             Stack s = id == 0 ? null : new Stack(id, in.readInt(), in.readInt());
             if (i < into.length && id < Items.COUNT) into[i] = s;
         }
@@ -106,7 +108,7 @@ public final class SaveData {
     public synchronized void write(File file) throws IOException {
         File temp = new File(file.getPath() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))) {
-            out.writeInt(5);
+            out.writeInt(6);
             out.writeBoolean(hasPlayer);
             out.writeDouble(x); out.writeDouble(y); out.writeDouble(z);
             out.writeFloat(yaw); out.writeFloat(pitch);
@@ -169,7 +171,7 @@ public final class SaveData {
         if (!file.exists()) return s;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
-            if (version < 1 || version > 5) throw new IOException("version");
+            if (version < 1 || version > 6) throw new IOException("version");
             s.hasPlayer = in.readBoolean();
             s.x = in.readDouble(); s.y = in.readDouble(); s.z = in.readDouble();
             s.yaw = in.readFloat(); s.pitch = in.readFloat();

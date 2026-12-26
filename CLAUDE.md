@@ -9,7 +9,7 @@
 - `main`'e push → GitHub Actions APK derler ve Releases'e koyar (`.github/workflows/apk.yml`).
 - Yerelde Android SDK yok. `core/` saf Java'dır, `javac` ile denenebilir.
 - `app/debug.keystore` değişmemeli, yoksa yeni sürüm eskisinin üstüne kurulamaz.
-- Kayıt biçimi sürüm 5 (`SaveData`; v5: can, tokluk, çalı zamanları, eşya kimlikleri +2). Eşya kimlikleri değişirse göç kodu yazılmalı.
+- Kayıt biçimi sürüm 6 (`SaveData`; v5: can, tokluk, çalı zamanları, eşya kimlikleri +2; v6: +3). Eşya kimlikleri değişirse göç kodu yazılmalı.
 
 ## Durum (v5)
 - 16x16x16 chunk, greedy meshing, AO, frustum ve mağara elemesi.
@@ -31,6 +31,12 @@
 - Meyveli çalı (2 oyun gününde yeniden olgunlaşır), yaban meyvesi.
 - Zaman paneli kullanıcı isteğiyle bu sistemlerin testi için hâlâ duruyor.
 
+## v8: kamp ateşi ve meşale
+- Kuru ot (bıçakla ottan), kamp ateşi (4 kuru ot + 3 çubuk), ateş çubuğu (3 çubuk) ile yakılır.
+- Yanan ateşte 3 çubuk → 1 meşale. Kullanıcı meşale yapım aşamasını sonra değiştirebilir.
+- `core/Light`: blok ışığı (yalnızca kaynak yakınındaki chunk'larda). Elde tutulan meşale de aydınlatır.
+- Güneş ışığı/karanlık mağara henüz yok. Ateş yakıt tüketmez, yakmaz.
+
 ## Sırada
-- Kullanıcının v7 geri bildirimi, sonra zaman panelini kaldırmak (kullanıcı onaylayınca).
-- Sonraki aşama adayları: meşale ve ışık, kil şekillendirme, ocak, tarım, hayvanlar.
+- Kullanıcının v8 geri bildirimi. Zaman paneli kullanıcı onaylayınca kaldırılacak.
+- Sonraki aşama adayları: karanlık mağaralar, yiyecek pişirme, kil şekillendirme, tarım, hayvanlar.

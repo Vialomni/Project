@@ -18,7 +18,7 @@ public final class Rules {
     public static float breakTime(int block, int item) {
         int kind = Items.kind(item);
         float speed = Items.isTool(item) && Items.material(item) == Items.FLINT ? 1.35f : 1f;
-        if (Blocks.bush(block)) return 0.6f;
+        if (Blocks.bush(block) || block == Blocks.CAMPFIRE || block == Blocks.CAMPFIRE_LIT) return 0.6f;
         if (Blocks.loose(block)) return 0.15f;
         if (rock(block)) return kind == Items.PICK ? 1.8f / speed : -1;
         if (block == Blocks.LOG) return kind == Items.AXE ? 2.4f / speed : -1;
@@ -42,7 +42,12 @@ public final class Rules {
     /** Düşenler, {eşya, miktar}. roll: 0..1 arası rastgele sayı. */
     public static int[][] drops(int block, int item, float roll) {
         if (block == Blocks.TALL_GRASS)
-            return Items.kind(item) == Items.KNIFE ? new int[][]{{Items.FIBER, roll < 0.3f ? 2 : 1}} : new int[0][];
+            // Bıçakla: %45 lif, %45 kuru ot, %10 ikisi birden.
+            return Items.kind(item) != Items.KNIFE ? new int[0][]
+                    : roll < 0.45f ? new int[][]{{Items.FIBER, 1}}
+                    : roll < 0.9f ? new int[][]{{Items.DRY_GRASS, 1}}
+                    : new int[][]{{Items.FIBER, 1}, {Items.DRY_GRASS, 1}};
+        if (block == Blocks.CAMPFIRE_LIT) return new int[][]{{Blocks.CAMPFIRE, 1}};
         if (block == Blocks.LEAVES)
             return new int[][]{{roll < (Items.kind(item) == Items.KNIFE ? 0.8f : 0.3f) ? Items.STICK : Blocks.LEAVES, 1}};
         if (block == Blocks.BERRY_BUSH)

@@ -41,12 +41,16 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "out vec3 vTex;\n"
             + "out float vLight;\n"
             + "out float vDist;\n"
+            + "out float vBlock;\n"
+            + "out float vNear;\n"
             + "void main() {\n"
             + "  vec3 p = aPos.xyz / 8.0 + uOffset;\n"
             + "  gl_Position = uMatrix * vec4(p, 1.0);\n"
             + "  vTex = vec3(aTex.xy / 8.0, aTex.z);\n"
             + "  vLight = aPos.w / 255.0;\n"
             + "  vDist = length(p.xz);\n"
+            + "  vBlock = aTex.w / 255.0;\n"
+            + "  vNear = length(p);\n"
             + "}\n";
     private static final String FRAGMENT =
             "#version 300 es\n"
@@ -56,6 +60,9 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "uniform float uFar;\n"
             + "uniform vec3 uSky;\n"
             + "uniform vec3 uLight;\n"
+            + "uniform float uHeld;\n"
+            + "in float vBlock;\n"
+            + "in float vNear;\n"
             + "in vec3 vTex;\n"
             + "in float vLight;\n"
             + "in float vDist;\n"
@@ -63,7 +70,8 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "void main() {\n"
             + "  vec4 t = texture(uTex, vec3(vTex.xy, floor(vTex.z + 0.5)));\n"
             + "  if (t.a < 0.4) discard;\n"
-            + "  vec3 c = t.rgb * vLight * uLight;\n"
+            + "  float glow = max(vBlock, uHeld * clamp(1.0 - vNear / 11.0, 0.0, 1.0));\n"
+            + "  vec3 c = t.rgb * vLight * max(uLight, vec3(1.0, 0.82, 0.58) * glow);\n"
             + "  float fog = clamp((vDist - uFar * 0.7) / (uFar * 0.3), 0.0, 1.0);\n"
             + "  color = vec4(mix(c, uSky, fog), 1.0);\n"
             + "}\n";
@@ -88,7 +96,7 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile int timeSpeed = 1;     // geçici test paneli
     private final float[] sky = new float[3], light = new float[3];
     private FloatBuffer disc;
-    private int uSky, uLight, lineColor;
+    private int uSky, uLight, uHeld, lineColor;
     volatile String status = "Dünya hazırlanıyor...", position = "";
     private volatile float yaw = 0.7f, pitch = -0.35f;
 
@@ -149,6 +157,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         uFar = GLES30.glGetUniformLocation(program, "uFar");
         uSky = GLES30.glGetUniformLocation(program, "uSky");
         uLight = GLES30.glGetUniformLocation(program, "uLight");
+        uHeld = GLES30.glGetUniformLocation(program, "uHeld");
         textures();
         // Bütün chunk'lar aynı indeks tamponunu kullanır.
         int quads = 12288;
@@ -215,12 +224,17 @@ final class Renderer implements GLSurfaceView.Renderer {
         synchronized (save) {
             Stack held = save.inventory.slots[selected];
             boolean food = held != null && held.id == Items.BERRY;
-            action = aimsChest ? "AÇ" : aimed == Blocks.BERRY_BUSH ? "TOPLA" : food ? "YE" : "KOY";
+            boolean kindle = aimed == Blocks.CAMPFIRE;
+            boolean dip = aimed == Blocks.CAMPFIRE_LIT && held != null && held.id == Items.STICK;
+            action = aimsChest ? "AÇ" : aimed == Blocks.BERRY_BUSH ? "TOPLA" : food ? "YE"
+                    : kindle ? "YAK" : dip ? "MEŞALE" : "KOY";
             if (breaking && targeting) mine(dt);
             if (place.getAndSet(false)) {
                 if (aimsChest) openChest.set(new int[]{target[0], target[1], target[2]});
                 else if (aimed == Blocks.BERRY_BUSH) pick();
                 else if (food) eat();
+                else if (kindle) kindle(held);
+                else if (dip) makeTorch();
                 else if (targeting) interact();
             }
             live(dt);
@@ -273,7 +287,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             hint = block == Blocks.LOG ? "Odun için balta gerek" : "Kaya için kazma gerek";
             return;
         }
-        if (block == Blocks.TALL_GRASS && Items.kind(item) != Items.KNIFE) hint = "Lif için bıçak gerek";
+        if (block == Blocks.TALL_GRASS && Items.kind(item) != Items.KNIFE) hint = "Ot toplamak için bıçak gerek";
         breakTime += dt;
         progress = breakTime / needed;
         if (progress < 1) return;
@@ -305,6 +319,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         if (above > 0 && Blocks.loose(above)) {
             world.set(x, y + 1, z, Blocks.AIR);
             if (Blocks.bush(above)) inv.add(Blocks.BUSH, 1);
+            else if (above == Blocks.CAMPFIRE_LIT) inv.add(Blocks.CAMPFIRE, 1);
             else if (above != Blocks.TALL_GRASS) inv.add(above, 1);
         }
     }
@@ -323,6 +338,28 @@ final class Renderer implements GLSurfaceView.Renderer {
         save.inventory.add(Items.BERRY, count);
         world.set(target[0], target[1], target[2], Blocks.BUSH);
         save.bushPicked(target[0], target[1], target[2]);
+    }
+
+    private void kindle(Stack held) {
+        if (held == null || held.id != Items.FIRE_STARTER) say("Yakmak için ateş çubuğu gerek");
+        else world.set(target[0], target[1], target[2], Blocks.CAMPFIRE_LIT);
+    }
+
+    /** Yanan ateşte birkaç çubuk tutuşturulup meşale olur. */
+    private void makeTorch() {
+        Inventory inv = save.inventory;
+        Stack sticks = inv.slots[selected];
+        if (sticks.count < Items.TORCH_STICKS) {
+            say("Meşale için " + Items.TORCH_STICKS + " çubuk gerek");
+            return;
+        }
+        Stack before = sticks.copy();
+        sticks.count -= Items.TORCH_STICKS;
+        if (sticks.count == 0) inv.slots[selected] = null;
+        if (inv.add(Blocks.TORCH, 1) > 0) {
+            inv.slots[selected] = before;
+            say("Envanter dolu");
+        }
     }
 
     private void eat() {
@@ -479,6 +516,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         GLES30.glUniform1f(uFar, far);
         GLES30.glUniform3fv(uSky, 1, sky, 0);
         GLES30.glUniform3fv(uLight, 1, light, 0);
+        Stack inHand = save.inventory.slots[selected];
+        GLES30.glUniform1f(uHeld, inHand != null && inHand.id == Blocks.TORCH ? 0.85f : 0);
         world.draw(x, y, z, matrix, uOffset);
         if (targeting) {
             GLES30.glUseProgram(lineProgram);

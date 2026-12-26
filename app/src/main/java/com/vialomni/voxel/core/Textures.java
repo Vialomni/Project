@@ -55,6 +55,27 @@ public final class Textures {
                             p[b[0] + k % 2 + (b[1] + k / 2) * 16] = color(0xC8283C, k == 0 ? 50 : 0);
                 }
                 break;
+            case Blocks.CAMPFIRE:
+            case Blocks.CAMPFIRE_LIT:      // yalnızca envanter simgesi
+                for (int i = 0; i < 12; i++) {
+                    p[2 + i + (10 + i / 3) * 16] = p[2 + i + (11 + i / 3) * 16] = color(0x6B4A2B, 0);
+                    p[13 - i + (10 + i / 3) * 16] = p[13 - i + (11 + i / 3) * 16] = color(0x8A5F35, 0);
+                }
+                for (int x = 4; x < 12; x++)
+                    for (int y = 6 + r.nextInt(4); y < 11; y++) p[x + y * 16] = color(0xC9AE5C, r.nextInt(41) - 20);
+                break;
+            case Blocks.TORCH:             // yalnızca envanter simgesi
+                for (int y = 7; y < 16; y++) p[7 + y * 16] = p[8 + y * 16] = color(0x8A5F35, y % 3 * -12);
+                for (int y = 1; y < 7; y++)
+                    for (int x = 5; x < 11; x++)
+                        if (Math.abs(x - 7.5) + Math.abs(y - 4) < 4) p[x + y * 16] = color(y > 3 ? 0xF07818 : 0xFFD040, 0);
+                break;
+            case Blocks.TEX_FLAME:
+                for (int x = 0; x < 16; x++) {
+                    int top = 1 + r.nextInt(6) + (int) Math.abs(x - 7.5);
+                    for (int y = top; y < 16; y++) p[x + y * 16] = color(y > 11 ? 0xFFE060 : y > 6 ? 0xFF9820 : 0xE04810, r.nextInt(21) - 10);
+                }
+                break;
             case Blocks.CHEST:
             case Blocks.TEX_CHEST_TOP:
                 for (int y = 0; y < 16; y++)
@@ -97,7 +118,16 @@ public final class Textures {
             return p;
         }
         int[] p = new int[256];
-        if (item == Items.BERRY) {
+        if (item == Items.DRY_GRASS) {
+            for (int k = 0; k < 6; k++)
+                for (int i = 2; i < 14; i++)
+                    p[2 + k * 2 + (i < 7 ? (k - 3) / 2 : 0) + i * 16] = color(0xC9AE5C, k * 8 - 20);
+            for (int x = 3; x < 13; x++) p[x + 9 * 16] = color(0x8A6A3A, 0);
+        } else if (item == Items.FIRE_STARTER) {
+            for (int x = 1; x < 15; x++) p[x + 12 * 16] = p[x + 13 * 16] = color(0x8A5F35, x % 4 * -8);
+            for (int y = 1; y < 12; y++) p[8 + y * 16] = p[9 + y * 16] = color(0x6B4A2B, y % 3 * 10);
+            p[7 + 11 * 16] = p[10 + 11 * 16] = color(0xF07818, 0);
+        } else if (item == Items.BERRY) {
             int[][] at = {{5, 8}, {11, 8}, {8, 12}};
             for (int y = 0; y < 16; y++)
                 for (int x = 0; x < 16; x++)

@@ -2,6 +2,7 @@ package com.vialomni.voxel;
 
 import android.opengl.GLES30;
 import com.vialomni.voxel.core.Blocks;
+import com.vialomni.voxel.core.Light;
 import com.vialomni.voxel.core.Mesher;
 import com.vialomni.voxel.core.SaveData;
 import com.vialomni.voxel.core.Visibility;
@@ -31,6 +32,7 @@ final class World {
         final int cx, cy, cz;
         byte[] blocks;          // hava chunk'larında paylaşılan boş dizi
         boolean meshing, meshed;
+        boolean emits;          // içinde ışık kaynağı var
         long visibility = Visibility.ALL;
         int vao, vbo, quads, seen, version;
 
@@ -139,6 +141,7 @@ final class World {
         }
         byte[] volume = volume(c);
         if (volume == null) return;
+        byte[][] lit = lights(c);
         c.meshing = true;
         pending++;
         byte[] blocks = c.blocks;
@@ -147,10 +150,22 @@ final class World {
             Result r = new Result();
             r.chunk = c;
             r.version = version;
-            r.mesh = mesher.get().build(volume);
+            r.mesh = mesher.get().build(volume, lit == null ? null : Light.compute(lit));
             r.visibility = Visibility.compute(blocks);
             done.add(r);
         });
+    }
+
+    /** Yakında ışık kaynağı varsa 27 chunk'ın blokları, yoksa null. volume() sonrası çağrılır. */
+    private byte[][] lights(Chunk c) {
+        byte[][] near = new byte[27][];
+        boolean any = false;
+        for (int i = 0; i < 27; i++) {
+            Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
+            near[i] = n.blocks;
+            any |= n.emits;
+        }
+        return any ? near : null;
     }
 
     /** Chunk ve çevresi; komşulardan biri hazır değilse null. */
@@ -191,6 +206,8 @@ final class World {
             pending = Math.max(0, pending - 1);
             if (r.mesh == null) {
                 c.blocks = save.apply(c.cx, c.cy, c.cz, r.blocks);
+                // Üretilen arazide ışık kaynağı yoktur; yalnızca oyuncu değişiklikleri taranır.
+                c.emits = c.blocks != r.blocks && Light.emits(c.blocks);
                 continue;
             }
             c.meshing = false;
@@ -246,7 +263,7 @@ final class World {
 
     /** Çok sayıda blok değişse de her chunk yalnızca bir kez yeniden kurulur. */
     void setAll(List<int[]> cells, byte block) {
-        HashSet<Chunk> dirty = new HashSet<>();
+        HashSet<Chunk> dirty = new HashSet<>(), relight = new HashSet<>();
         for (int[] p : cells) {
             int x = p[0], y = p[1], z = p[2];
             Chunk c = chunks.get(key(x >> 4, y >> 4, z >> 4));
@@ -254,8 +271,21 @@ final class World {
             int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
             // Arka plan işleri eski diziyi okuyor olabilir, bu yüzden kopyası değiştirilir.
             byte[] copy = c.blocks.clone();
+            boolean light = Blocks.light(copy[index]) > 0 || Blocks.light(block) > 0;
             copy[index] = block;
             c.blocks = copy;
+            c.emits = Light.emits(copy);
+            // Işık komşu chunk'lara taşar; kaynak eklenip çıkınca ya da yanında blok değişince.
+            boolean near = light;
+            for (int i = 0; i < 27; i++) {
+                Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
+                near |= n != null && n.emits;
+            }
+            if (near)
+                for (int i = 0; i < 27; i++) {
+                    Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
+                    if (n != null) relight.add(n);
+                }
             save.edit(c.cx, c.cy, c.cz, index, block);
             // Sınırdaki bir blok komşu chunk'ların yüzlerini ve gölgesini de etkiler.
             for (int dx = (x & 15) == 0 ? -1 : 0; dx <= ((x & 15) == 15 ? 1 : 0); dx++)
@@ -266,6 +296,12 @@ final class World {
                     }
         }
         for (Chunk c : dirty) remesh(c);
+        // Kalan chunk'lar arka planda yeniden kurulur; o sırada eski görüntü çizilir.
+        for (Chunk c : relight)
+            if (!dirty.contains(c) && c.meshed) {
+                c.version++;
+                c.meshed = false;
+            }
     }
 
     /** Değişen chunk beklemeden yeniden kurulur, böylece delik ya da gecikme görünmez. */
@@ -278,7 +314,8 @@ final class World {
             c.meshed = false;
             return;
         }
-        store(c, mesher.get().build(volume), Visibility.compute(c.blocks));
+        byte[][] lit = lights(c);
+        store(c, mesher.get().build(volume, lit == null ? null : Light.compute(lit)), Visibility.compute(c.blocks));
     }
 
     private void unload(int cx, int cy, int cz, int radius) {
