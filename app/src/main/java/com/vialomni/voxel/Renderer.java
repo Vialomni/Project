@@ -348,7 +348,6 @@ final class Renderer implements GLSurfaceView.Renderer {
         float[] v = {-cos * tilt * half / norm, -sin * tilt * half / norm, half / norm};
         int[][] corners = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
         disc.clear();
-        disc.clear();
         for (int k = 0; k < 6; k++)
             for (int i = 0; i < 3; i++)
                 disc.put(center[i] + u[i] * corners[k][0] + v[i] * corners[k][1]);
