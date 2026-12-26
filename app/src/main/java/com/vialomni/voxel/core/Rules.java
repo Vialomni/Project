@@ -1,6 +1,6 @@
 package com.vialomni.voxel.core;
 
-/** Hangi blok neyle, ne kadar sürede kırılır. */
+/** Hangi blok neyle, ne kadar sürede kırılır ve ne düşürür. */
 public final class Rules {
     private Rules() {}
 
@@ -23,6 +23,7 @@ public final class Rules {
         if (block == Blocks.LOG) return kind == Items.AXE ? 2.4f / speed : -1;
         if (soil(block)) return kind == Items.SHOVEL ? 0.3f / speed : 0.8f;
         if (block == Blocks.LEAVES) return kind == Items.KNIFE ? 0.15f : 0.4f;
+        if (block == Blocks.CHEST) return kind == Items.AXE ? 0.6f : 1.5f;
         return 1f;
     }
 
@@ -30,25 +31,20 @@ public final class Rules {
     public static boolean wears(int block, int item) {
         int kind = Items.kind(item);
         return rock(block) && kind == Items.PICK || block == Blocks.LOG && kind == Items.AXE
-                || soil(block) && kind == Items.SHOVEL || block == Blocks.LEAVES && kind == Items.KNIFE;
+                || soil(block) && kind == Items.SHOVEL
+                || (block == Blocks.LEAVES || block == Blocks.TALL_GRASS) && kind == Items.KNIFE;
     }
 
-    /** roll: 0..1 arası rastgele sayı. */
-    public static void collect(SaveData save, int block, int item, float roll) {
-        if (block == Blocks.LEAVES) {
-            if (roll < (Items.kind(item) == Items.KNIFE ? 0.8f : 0.3f)) save.add(Items.STICK, 1);
-            else save.add(Blocks.LEAVES, 1);
-        } else if (block == Blocks.GRASS) {
-            save.add(Blocks.DIRT, 1);
-        } else if (block == Blocks.FLINT_GRAVEL) {
-            save.add(Blocks.GRAVEL, 1);
-            save.add(Blocks.LOOSE_FLINT, 1);
-        } else if (block == Blocks.FLINT_LIMESTONE) {
-            save.add(Blocks.LIMESTONE, 1);
-            save.add(Blocks.LOOSE_FLINT, 1);
-        } else {
-            save.add(block, 1);
-            if (rock(block) && roll < 0.5f) save.add(Blocks.LOOSE_STONE, 1);
-        }
+    /** Düşenler, {eşya, miktar}. roll: 0..1 arası rastgele sayı. */
+    public static int[][] drops(int block, int item, float roll) {
+        if (block == Blocks.TALL_GRASS)
+            return Items.kind(item) == Items.KNIFE ? new int[][]{{Items.FIBER, roll < 0.3f ? 2 : 1}} : new int[0][];
+        if (block == Blocks.LEAVES)
+            return new int[][]{{roll < (Items.kind(item) == Items.KNIFE ? 0.8f : 0.3f) ? Items.STICK : Blocks.LEAVES, 1}};
+        if (block == Blocks.GRASS) return new int[][]{{Blocks.DIRT, 1}};
+        if (block == Blocks.FLINT_GRAVEL) return new int[][]{{Blocks.GRAVEL, 1}, {Blocks.LOOSE_FLINT, 1}};
+        if (block == Blocks.FLINT_LIMESTONE) return new int[][]{{Blocks.LIMESTONE, 1}, {Blocks.LOOSE_FLINT, 1}};
+        if (rock(block) && roll < 0.5f) return new int[][]{{block, 1}, {Blocks.LOOSE_STONE, 1}};
+        return new int[][]{{block, 1}};
     }
 }

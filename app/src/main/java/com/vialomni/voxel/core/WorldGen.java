@@ -96,6 +96,7 @@ public final class WorldGen {
                             long r = hash(ox + x, 999, oz + z) % 1000;
                             if (r < 22) block = Blocks.LOOSE_STONE;
                             else if (r < 34) block = Blocks.LOOSE_FLINT;
+                            else if (r < 180 && below == Blocks.GRASS) block = Blocks.TALL_GRASS;
                         }
                     }
                     out[x | z << 4 | y << 8] = block;

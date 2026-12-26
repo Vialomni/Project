@@ -20,8 +20,10 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.addView(game);
         KnapView knap = new KnapView(this, renderer.save);
-        root.addView(new Hud(this, renderer, game, knap));
+        InventoryView inventory = new InventoryView(this, renderer.save);
+        root.addView(new Hud(this, renderer, game, knap, inventory));
         root.addView(knap);
+        root.addView(inventory);
         setContentView(root);
     }
 

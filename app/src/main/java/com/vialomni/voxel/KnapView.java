@@ -33,6 +33,7 @@ final class KnapView extends View {
 
     void open() {
         message = "Koyu kareleri yont, açık renkli şekil kalsın";
+        restart();
         setVisibility(VISIBLE);
         invalidate();
     }
@@ -42,6 +43,12 @@ final class KnapView extends View {
         java.util.Arrays.fill(removed, false);
         started = false;
         lives = LIVES;
+    }
+
+    private int count(int item) {
+        synchronized (save) {
+            return save.inventory.count(item);
+        }
     }
 
     @Override
@@ -67,8 +74,8 @@ final class KnapView extends View {
     @Override
     protected void onDraw(Canvas c) {
         c.drawColor(0xEE18181C);
-        button(c, materials[0], "Çakmaktaşı: " + save.count(Items.materialBlock(Items.FLINT)), material == Items.FLINT);
-        button(c, materials[1], "Taş: " + save.count(Items.materialBlock(Items.STONE)), material == Items.STONE);
+        button(c, materials[0], "Çakmaktaşı: " + count(Items.materialBlock(Items.FLINT)), material == Items.FLINT);
+        button(c, materials[1], "Taş: " + count(Items.materialBlock(Items.STONE)), material == Items.STONE);
         for (int i = 0; i < 4; i++) button(c, kinds[i], Items.TOOL_NAMES[i], kind == i);
         button(c, close, "Kapat", false);
 
@@ -84,7 +91,7 @@ final class KnapView extends View {
         paint.setColor(0xFFFFFFFF);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTextSize(4 * u);
-        c.drawText("Çubuk: " + save.count(Items.STICK) + "    Hata hakkı: " + lives, getWidth() / 2f, 9 * u, paint);
+        c.drawText("Hata hakkı: " + lives, getWidth() / 2f, 9 * u, paint);
         c.drawText(message, getWidth() / 2f, gridY + 8 * cell + 7 * u, paint);
     }
 
@@ -112,11 +119,18 @@ final class KnapView extends View {
         int i = x + y * 8, stone = Items.materialBlock(material);
         if (removed[i]) return;
         if (!started) {
-            if (save.count(stone) < 1 || save.count(Items.STICK) < 1) {
-                message = "1 " + (material == Items.FLINT ? "çakmaktaşı" : "taş") + " ve 1 çubuk gerek (çubuk: yaprak kır)";
-                return;
+            synchronized (save) {
+                if (save.inventory.count(stone) < 1) {
+                    message = "1 " + (material == Items.FLINT ? "çakmaktaşı" : "taş") + " gerek";
+                    return;
+                }
+                save.inventory.remove(stone, 1);
+                if (!save.inventory.fits(new int[][]{{Items.head(material, kind), 1}})) {
+                    save.inventory.add(stone, 1);
+                    message = "Envanter dolu";
+                    return;
+                }
             }
-            save.add(stone, -1);
             started = true;
         }
         if (Items.SHAPES[kind][y].charAt(x) == '#') {
@@ -131,12 +145,10 @@ final class KnapView extends View {
         removed[i] = true;
         for (int k = 0; k < 64; k++)
             if (!removed[k] && Items.SHAPES[kind][k / 8].charAt(k % 8) != '#') return;
-        // Çubuk yontma sürerken harcanmış olamaz; yine de denetlenir.
-        if (save.count(Items.STICK) > 0) {
-            save.add(Items.STICK, -1);
-            save.add(Items.tool(material, kind), 1);
-            message = Items.TOOL_NAMES[kind] + " hazır!";
+        synchronized (save) {
+            save.inventory.add(Items.head(material, kind), 1);
         }
+        message = Items.TOOL_NAMES[kind] + " başlığı hazır! Envanterde birleştir.";
         restart();
     }
 }

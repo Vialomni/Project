@@ -8,5 +8,6 @@ APK: [Releases](https://github.com/Vialomni/Project/releases/latest)
 1. Dünya üretimi, blok türleri, dokular (hazır)
 2. Yürüme, blok kırma/koyma, envanter, kayıt (hazır)
 3. Çakmaktaşı ve taş aletler (hazır)
+4. Slotlu envanter, sepet çantaları, lif/ip, birleştirme, ot sandık (hazır)
 
 Metal işleme şimdilik kapsam dışı.

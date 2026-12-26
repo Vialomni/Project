@@ -4,8 +4,10 @@ import java.io.*;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Kayıt: yalnızca değiştirilen bloklar, envanter ve oyuncunun yeri. */
+/** Kayıt: değiştirilen bloklar, envanter, sandıklar ve oyuncunun yeri. */
 public final class SaveData {
+    public static final int CHEST_SIZE = 16;
+
     private static final class Pos {
         final int x, y, z;
         Pos(int x, int y, int z) { this.x = x; this.y = y; this.z = z; }
@@ -18,26 +20,23 @@ public final class SaveData {
     }
 
     private final HashMap<Pos, HashMap<Integer, Byte>> edits = new HashMap<>();
-    private final int[] items = new int[Items.COUNT];
-    private final int[] wear = new int[Items.COUNT];
+    private final HashMap<Pos, Stack[]> chests = new HashMap<>();
+    public final Inventory inventory = new Inventory();
     public boolean hasPlayer;
     public double x, y, z;
     public float yaw, pitch;
 
-    public synchronized int count(int block) { return items[block]; }
-
-    public synchronized void add(int block, int n) { items[block] += n; }
-
-    /** Aleti bir kez aşındırır; kırılırsa envanterden düşer. */
-    public synchronized void use(int tool) {
-        if (++wear[tool] >= Items.durability(tool)) {
-            wear[tool] = 0;
-            items[tool]--;
-        }
+    public synchronized Stack[] chest(int x, int y, int z) {
+        return chests.computeIfAbsent(new Pos(x, y, z), k -> new Stack[CHEST_SIZE]);
     }
 
-    /** Eldeki aletin kalan sağlamlığı, 0..1. */
-    public synchronized float health(int tool) { return 1 - (float) wear[tool] / Items.durability(tool); }
+    /** Sandık boşsa kaydını siler ve true döner. */
+    public synchronized boolean removeChest(int x, int y, int z) {
+        Stack[] c = chests.get(new Pos(x, y, z));
+        if (c != null) for (Stack s : c) if (s != null) return false;
+        chests.remove(new Pos(x, y, z));
+        return true;
+    }
 
     public synchronized void player(double x, double y, double z, float yaw, float pitch) {
         this.x = x; this.y = y; this.z = z;
@@ -58,16 +57,41 @@ public final class SaveData {
         return copy;
     }
 
+    private static void writeStacks(DataOutputStream out, Stack... stacks) throws IOException {
+        out.writeInt(stacks.length);
+        for (Stack s : stacks) {
+            out.writeInt(s == null ? 0 : s.id);
+            if (s == null) continue;
+            out.writeInt(s.count);
+            out.writeInt(s.damage);
+        }
+    }
+
+    private static void readStacks(DataInputStream in, Stack[] into) throws IOException {
+        int n = in.readInt();
+        for (int i = 0; i < n; i++) {
+            int id = in.readInt();
+            Stack s = id == 0 ? null : new Stack(id, in.readInt(), in.readInt());
+            if (i < into.length && id < Items.COUNT) into[i] = s;
+        }
+    }
+
     public synchronized void write(File file) throws IOException {
         File temp = new File(file.getPath() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))) {
-            out.writeInt(2);
+            out.writeInt(3);
             out.writeBoolean(hasPlayer);
             out.writeDouble(x); out.writeDouble(y); out.writeDouble(z);
             out.writeFloat(yaw); out.writeFloat(pitch);
-            out.writeInt(items.length);
-            for (int n : items) out.writeInt(n);
-            for (int n : wear) out.writeInt(n);
+            writeStacks(out, inventory.slots);
+            writeStacks(out, inventory.bags);
+            writeStacks(out, inventory.grid);
+            writeStacks(out, inventory.held);
+            out.writeInt(chests.size());
+            for (Map.Entry<Pos, Stack[]> c : chests.entrySet()) {
+                out.writeInt(c.getKey().x); out.writeInt(c.getKey().y); out.writeInt(c.getKey().z);
+                writeStacks(out, c.getValue());
+            }
             out.writeInt(edits.size());
             for (Map.Entry<Pos, HashMap<Integer, Byte>> c : edits.entrySet()) {
                 out.writeInt(c.getKey().x); out.writeInt(c.getKey().y); out.writeInt(c.getKey().z);
@@ -81,24 +105,56 @@ public final class SaveData {
         if (!temp.renameTo(file)) throw new IOException("rename");
     }
 
+    /** Eski sayaçlı envanteri slotlara taşır; 9 slota sığmazsa sepet hediye edilir. */
+    private void migrate(int[] counts, int[] wear) {
+        for (int old = 1; old < counts.length && old < 27; old++) {
+            // Eski kimlikler: 0..17 blok, 18 çubuk, 19..26 alet.
+            int id = old < 18 ? old : old == 18 ? Items.STICK : Items.FIRST_TOOL + old - 19;
+            int left = counts[old], damage = wear[old];
+            while (left > 0) {
+                left = inventory.add(id, left);
+                if (Items.isTool(id) && damage > 0)
+                    for (Stack s : inventory.slots)
+                        if (s != null && s.id == id) {
+                            s.damage = damage;
+                            damage = 0;
+                            break;
+                        }
+                if (left == 0) break;
+                int bag = 0;
+                while (bag < Inventory.BAGS && inventory.bags[bag] != null) bag++;
+                if (bag == Inventory.BAGS) break;
+                inventory.bags[bag] = new Stack(Items.BASKET, 1, 0);
+            }
+        }
+    }
+
     /** Dosya yoksa ya da bozuksa boş kayıt döner; bozuk dosya yedeklenir. */
     public static SaveData load(File file) {
         SaveData s = new SaveData();
         if (!file.exists()) return s;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
-            if (version != 1 && version != 2) throw new IOException("version");
+            if (version < 1 || version > 3) throw new IOException("version");
             s.hasPlayer = in.readBoolean();
             s.x = in.readDouble(); s.y = in.readDouble(); s.z = in.readDouble();
             s.yaw = in.readFloat(); s.pitch = in.readFloat();
-            int n = in.readInt();
-            for (int i = 0; i < n; i++) {
-                int v = in.readInt();
-                if (i < s.items.length) s.items[i] = v;
-            }
-            for (int i = 0; version > 1 && i < n; i++) {
-                int v = in.readInt();
-                if (i < s.wear.length) s.wear[i] = v;
+            if (version < 3) {
+                int n = in.readInt();
+                if (n < 0 || n > 1000) throw new IOException("items");
+                int[] counts = new int[n], wear = new int[n];
+                for (int i = 0; i < n; i++) counts[i] = in.readInt();
+                for (int i = 0; version == 2 && i < n; i++) wear[i] = in.readInt();
+                s.migrate(counts, wear);
+            } else {
+                readStacks(in, s.inventory.slots);
+                readStacks(in, s.inventory.bags);
+                readStacks(in, s.inventory.grid);
+                Stack[] held = new Stack[1];
+                readStacks(in, held);
+                s.inventory.held = held[0];
+                for (int c = in.readInt(); c > 0; c--)
+                    readStacks(in, s.chest(in.readInt(), in.readInt(), in.readInt()));
             }
             for (int c = in.readInt(); c > 0; c--) {
                 int cx = in.readInt(), cy = in.readInt(), cz = in.readInt();

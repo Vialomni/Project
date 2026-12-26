@@ -29,6 +29,27 @@ public final class Textures {
             case Blocks.LEAVES: noise(p, r, 0x3C7A2E, 24); speck(p, r, 0x1F4A18, 50); break;
             case Blocks.SNOW: noise(p, r, 0xEEF3FA, 5); break;
             case Blocks.LOOSE_FLINT: noise(p, r, 0x33343C, 8); speck(p, r, 0x6A6C78, 24); break;
+            case Blocks.TALL_GRASS:
+                // Saydam zemin; rengi yeşil ki uzakta kararmasın.
+                java.util.Arrays.fill(p, 0x005E9C3A);
+                for (int x = 1; x < 15; x++) {
+                    int top = 2 + r.nextInt(9), lean = r.nextInt(3) - 1;
+                    for (int y = 15; y >= top; y--) {
+                        int bx = Math.max(0, Math.min(15, x + (y < 8 ? lean : 0)));
+                        p[bx + y * 16] = color(0x6FB044, r.nextInt(31) - 15 + (15 - y) * 2);
+                    }
+                }
+                break;
+            case Blocks.CHEST:
+            case Blocks.TEX_CHEST_TOP:
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 16; x++) {
+                        boolean rim = x == 0 || x == 15 || y == 0 || y == 15
+                                || layer == Blocks.CHEST && y == 4;
+                        int weave = ((x / 3 + y / 2) % 2 == 0) ? 0xC2A45A : 0xA3873F;
+                        p[x + y * 16] = color(rim ? 0x6B4A2B : weave, r.nextInt(13) - 6);
+                    }
+                break;
             case Blocks.TEX_GRASS_SIDE:
                 noise(p, r, 0x7A5436, 14);
                 for (int x = 0; x < 16; x++) {
@@ -53,7 +74,7 @@ public final class Textures {
     public static int[] icon(int item) {
         if (item < Blocks.COUNT) {
             int[] p = make(Blocks.texture(item, 0));
-            if (Blocks.loose(item))
+            if (item == Blocks.LOOSE_STONE || item == Blocks.LOOSE_FLINT)
                 for (int i = 0; i < 256; i++) {
                     int dx = i % 16 - 8, dy = i / 16 - 9;
                     if (dx * dx + dy * dy * 2 > 36) p[i] = 0;
@@ -61,18 +82,37 @@ public final class Textures {
             return p;
         }
         int[] p = new int[256];
-        for (int i = 2; i < (item == Items.STICK ? 14 : 11); i++) {
-            p[i + (15 - i) * 16] = color(0x8A5F35, 0);
-            p[i + 1 + (15 - i) * 16] = color(0x6B4A2B, 0);
-        }
-        if (Items.isTool(item)) {
-            int rgb = Items.material(item) == Items.FLINT ? 0x454754 : 0xA9A9AE;
-            String[] shape = Items.SHAPES[Items.kind(item)];
-            for (int y = 0; y < 8; y++)
-                for (int x = 0; x < 8; x++)
-                    if (shape[y].charAt(x) == '#') p[x + 7 + (y + 1) * 16] = color(rgb, y < 3 ? 20 : -10);
+        if (item == Items.FIBER) {
+            for (int k = 0; k < 4; k++)
+                for (int i = 2; i < 14; i++) p[Math.min(15, i + k - 1) + (15 - i + k / 2) * 16] = color(0x8FBF4A, k * 12 - 20);
+        } else if (item == Items.ROPE) {
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++) {
+                    double d = Math.hypot(x - 7.5, y - 7.5);
+                    if (d > 3 && d < 7) p[x + y * 16] = color(0xC2A45A, (x + y) % 3 == 0 ? -40 : 0);
+                }
+        } else if (item == Items.BASKET) {
+            for (int y = 3; y < 15; y++)
+                for (int x = 2; x < 14; x++)
+                    if (y >= 7 || x == 3 || x == 12 || y == 3 && x > 2 && x < 13)
+                        p[x + y * 16] = color(((x / 2 + y / 2) % 2 == 0) ? 0xC2A45A : 0x8A6A3A, 0);
+        } else if (Items.isHead(item)) {
+            shape(p, (item - Items.FIRST_HEAD) % 4, Items.material(item), 4, 4);
+        } else {
+            for (int i = 2; i < (item == Items.STICK ? 14 : 11); i++) {
+                p[i + (15 - i) * 16] = color(0x8A5F35, 0);
+                p[i + 1 + (15 - i) * 16] = color(0x6B4A2B, 0);
+            }
+            if (Items.isTool(item)) shape(p, Items.kind(item), Items.material(item), 7, 1);
         }
         return p;
+    }
+
+    private static void shape(int[] p, int kind, int material, int ox, int oy) {
+        int rgb = material == Items.FLINT ? 0x454754 : 0xA9A9AE;
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++)
+                if (Items.SHAPES[kind][y].charAt(x) == '#') p[x + ox + (y + oy) * 16] = color(rgb, y < 3 ? 20 : -10);
     }
 
     private static int clamp(int v) { return Math.max(0, Math.min(255, v)); }

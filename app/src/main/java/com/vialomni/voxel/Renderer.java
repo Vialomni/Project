@@ -12,6 +12,9 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.FloatBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import com.vialomni.voxel.core.Inventory;
+import com.vialomni.voxel.core.Items;
 import com.vialomni.voxel.core.Rules;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -53,7 +56,9 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "in float vDist;\n"
             + "out vec4 color;\n"
             + "void main() {\n"
-            + "  vec3 c = texture(uTex, vec3(vTex.xy, floor(vTex.z + 0.5))).rgb * vLight;\n"
+            + "  vec4 t = texture(uTex, vec3(vTex.xy, floor(vTex.z + 0.5)));\n"
+            + "  if (t.a < 0.4) discard;\n"
+            + "  vec3 c = t.rgb * vLight;\n"
             + "  float fog = clamp((vDist - uFar * 0.7) / (uFar * 0.3), 0.0, 1.0);\n"
             + "  color = vec4(mix(c, vec3(0.55, 0.75, 0.94), fog), 1.0);\n"
             + "}\n";
@@ -62,7 +67,9 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile float moveX, moveZ;
     volatile boolean jump, down, breaking, flying;
     final AtomicBoolean place = new AtomicBoolean();
-    volatile int selected = Blocks.AIR;
+    volatile int selected;          // hotbar slot numarası
+    volatile boolean aimsChest;
+    final AtomicReference<int[]> openChest = new AtomicReference<>();
     volatile float progress;
     volatile boolean underwater;
     volatile String hint = "";
@@ -186,44 +193,10 @@ final class Renderer implements GLSurfaceView.Renderer {
         breakKey = key;
         progress = 0;
         hint = "";
-        if (breaking && targeting) {
-            int block = world.get(target[0], target[1], target[2]);
-            int item = save.count(selected) > 0 ? selected : Blocks.AIR;
-            float needed = Rules.breakTime(block, item);
-            if (needed < 0) {
-                hint = block == Blocks.LOG ? "Odun için balta gerek" : "Kaya için kazma gerek";
-            } else {
-                breakTime += dt;
-                progress = breakTime / needed;
-            }
-            if (progress >= 1) {
-                if (Rules.wears(block, item)) save.use(item);
-                if (block == Blocks.LOG) fell(target[0], target[1], target[2], item);
-                else {
-                    int tx = target[0], ty = target[1], tz = target[2];
-                    int above = world.get(tx, ty + 1, tz);
-                    world.set(tx, ty, tz, Blocks.AIR);
-                    Rules.collect(save, block, item, random.nextFloat());
-                    // Altı boşalan yer taşı da envantere girer.
-                    if (above > 0 && Blocks.loose(above)) {
-                        world.set(tx, ty + 1, tz, Blocks.AIR);
-                        save.add(above, 1);
-                    }
-                }
-                breakTime = progress = 0;
-                targeting = false;
-            }
-        }
-
-        if (place.getAndSet(false) && targeting) {
-            int x = target[3], y = target[4], z = target[5], block = selected;
-            int old = world.get(x, y, z);
-            if (block != Blocks.AIR && block < Blocks.COUNT && (old == Blocks.AIR || old == Blocks.WATER)
-                    && (!Blocks.loose(block) || old == Blocks.AIR && Blocks.solid(world.get(x, y - 1, z)))
-                    && !player.overlaps(x, y, z) && save.count(block) > 0) {
-                save.add(block, -1);
-                world.set(x, y, z, (byte) block);
-            }
+        aimsChest = targeting && world.get(target[0], target[1], target[2]) == Blocks.CHEST;
+        synchronized (save) {
+            if (breaking && targeting) mine(dt);
+            if (place.getAndSet(false) && targeting) interact();
         }
         save.player(player.x, player.y, player.z, yawNow, pitchNow);
     }
@@ -245,7 +218,7 @@ final class Renderer implements GLSurfaceView.Renderer {
         ByteBuffer pixels = ByteBuffer.allocateDirect(16 * 16 * 4 * Blocks.TEX_COUNT);
         for (int layer = 0; layer < Blocks.TEX_COUNT; layer++)
             for (int argb : Textures.make(layer))
-                pixels.put((byte) (argb >> 16)).put((byte) (argb >> 8)).put((byte) argb).put((byte) 255);
+                pixels.put((byte) (argb >> 16)).put((byte) (argb >> 8)).put((byte) argb).put((byte) (argb >>> 24));
         pixels.position(0);
         GLES30.glTexImage3D(GLES30.GL_TEXTURE_2D_ARRAY, 0, GLES30.GL_RGBA8, 16, 16, Blocks.TEX_COUNT, 0,
                 GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels);
@@ -258,6 +231,72 @@ final class Renderer implements GLSurfaceView.Renderer {
     public void onSurfaceChanged(GL10 gl, int width, int height) {
         GLES30.glViewport(0, 0, width, height);
         aspect = (float) width / height;
+    }
+
+    private void mine(float dt) {
+        Inventory inv = save.inventory;
+        int x = target[0], y = target[1], z = target[2];
+        int block = world.get(x, y, z);
+        int slot = selected;
+        int item = inv.slots[slot] == null ? Blocks.AIR : inv.slots[slot].id;
+        float needed = Rules.breakTime(block, item);
+        if (needed < 0) {
+            hint = block == Blocks.LOG ? "Odun için balta gerek" : "Kaya için kazma gerek";
+            return;
+        }
+        if (block == Blocks.TALL_GRASS && Items.kind(item) != Items.KNIFE) hint = "Lif için bıçak gerek";
+        breakTime += dt;
+        progress = breakTime / needed;
+        if (progress < 1) return;
+        breakTime = progress = 0;
+        targeting = false;
+        if (block == Blocks.LOG) {
+            if (!inv.fits(new int[][]{{Blocks.LOG, 1}})) {
+                hint = "Envanter dolu";
+                return;
+            }
+            if (Rules.wears(block, item)) inv.use(slot);
+            fell(x, y, z, item);
+            return;
+        }
+        int[][] drops = Rules.drops(block, item, random.nextFloat());
+        if (!inv.fits(drops)) {
+            hint = "Envanter dolu";
+            return;
+        }
+        if (block == Blocks.CHEST && !save.removeChest(x, y, z)) {
+            hint = "Önce sandığı boşalt";
+            return;
+        }
+        int above = world.get(x, y + 1, z);
+        world.set(x, y, z, Blocks.AIR);
+        if (Rules.wears(block, item)) inv.use(slot);
+        for (int[] d : drops) inv.add(d[0], d[1]);
+        // Altı boşalan ot kaybolur, yerdeki taş envantere girer.
+        if (above > 0 && Blocks.loose(above)) {
+            world.set(x, y + 1, z, Blocks.AIR);
+            if (above != Blocks.TALL_GRASS) inv.add(above, 1);
+        }
+    }
+
+    private void interact() {
+        if (aimsChest) {
+            openChest.set(new int[]{target[0], target[1], target[2]});
+            return;
+        }
+        Inventory inv = save.inventory;
+        int slot = selected;
+        if (inv.slots[slot] == null || inv.slots[slot].id >= Blocks.COUNT) return;
+        int block = inv.slots[slot].id;
+        // Ota dokunulursa blok otun yerine konur.
+        boolean onGrass = world.get(target[0], target[1], target[2]) == Blocks.TALL_GRASS;
+        int x = target[onGrass ? 0 : 3], y = target[onGrass ? 1 : 4], z = target[onGrass ? 2 : 5];
+        int old = world.get(x, y, z);
+        if (old != Blocks.AIR && old != Blocks.WATER && old != Blocks.TALL_GRASS) return;
+        if (Blocks.loose(block) && (old == Blocks.WATER || !Blocks.solid(world.get(x, y - 1, z)))) return;
+        if (Blocks.solid(block) && player.overlaps(x, y, z)) return;
+        inv.take(slot);
+        world.set(x, y, z, (byte) block);
     }
 
     /** Baltayla kesilen gövdenin üstündeki odun ve yakın yapraklar birlikte düşer. */
@@ -283,8 +322,9 @@ final class Renderer implements GLSurfaceView.Renderer {
         }
         world.setAll(logs, Blocks.AIR);
         world.setAll(leaves, Blocks.AIR);
-        save.add(Blocks.LOG, logs.size());
-        for (int i = 0; i < leaves.size(); i++) Rules.collect(save, Blocks.LEAVES, item, random.nextFloat());
+        save.inventory.add(Blocks.LOG, logs.size());
+        for (int i = 0; i < leaves.size(); i++)
+            for (int[] d : Rules.drops(Blocks.LEAVES, item, random.nextFloat())) save.inventory.add(d[0], d[1]);
     }
 
     @Override
