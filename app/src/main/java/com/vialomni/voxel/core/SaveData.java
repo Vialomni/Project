@@ -23,6 +23,16 @@ public final class SaveData {
 
     private final HashMap<Pos, HashMap<Integer, Byte>> edits = new HashMap<>();
     private final HashMap<Pos, Stack[]> chests = new HashMap<>();
+    /** Sütun başına değişiklikler (x,z -> y -> blok). Kendi kilidi var; arka plan işleri okur. */
+    private final HashMap<Long, java.util.TreeMap<Integer, Byte>> columns = new HashMap<>();
+
+    public java.util.TreeMap<Integer, Byte> column(int x, int z) {
+        synchronized (columns) {
+            java.util.TreeMap<Integer, Byte> c = columns.get((long) x << 32 | z & 0xFFFFFFFFL);
+            return c == null ? null : new java.util.TreeMap<>(c);
+        }
+    }
+
     public final Inventory inventory = new Inventory();
     public boolean hasPlayer;
     public double x, y, z;
@@ -96,6 +106,10 @@ public final class SaveData {
 
     public synchronized void edit(int cx, int cy, int cz, int index, byte block) {
         edits.computeIfAbsent(new Pos(cx, cy, cz), k -> new HashMap<>()).put(index, block);
+        int x = cx * 16 + (index & 15), y = cy * 16 + (index >> 8), z = cz * 16 + (index >> 4 & 15);
+        synchronized (columns) {
+            columns.computeIfAbsent((long) x << 32 | z & 0xFFFFFFFFL, k -> new java.util.TreeMap<>()).put(y, block);
+        }
     }
 
     /** Üretilen chunk'a oyuncunun değişikliklerini uygular. */

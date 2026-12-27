@@ -46,6 +46,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "out float vLight;\n"
             + "out float vDist;\n"
             + "out float vBlock;\n"
+            + "out float vSky;\n"
             + "out float vNear;\n"
             + "void main() {\n"
             + "  vec3 p = aPos.xyz / 8.0 + uOffset;\n"
@@ -53,7 +54,9 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "  vTex = vec3(aTex.xy / 8.0, aTex.z);\n"
             + "  vLight = aPos.w / 255.0;\n"
             + "  vDist = length(p.xz);\n"
-            + "  vBlock = aTex.w / 255.0;\n"
+            + "  float sun = floor(aTex.w / 16.0);\n"
+            + "  vSky = sun / 15.0;\n"
+            + "  vBlock = (aTex.w - sun * 16.0) / 15.0;\n"
             + "  vNear = length(p);\n"
             + "}\n";
     private static final String FRAGMENT =
@@ -66,6 +69,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "uniform vec3 uLight;\n"
             + "uniform float uHeld;\n"
             + "in float vBlock;\n"
+            + "in float vSky;\n"
             + "in float vNear;\n"
             + "in vec3 vTex;\n"
             + "in float vLight;\n"
@@ -75,9 +79,11 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "  vec4 t = texture(uTex, vec3(vTex.xy, floor(vTex.z + 0.5)));\n"
             + "  if (t.a < 0.4) discard;\n"
             + "  float glow = max(vBlock, uHeld * clamp(1.0 - vNear / 11.0, 0.0, 1.0));\n"
-            + "  vec3 c = t.rgb * vLight * max(uLight, vec3(1.0, 0.82, 0.58) * glow);\n"
+            + "  vec3 sun = uLight * (vSky * (0.3 + 0.7 * vSky));\n"
+            + "  vec3 lamp = vec3(1.0, 0.82, 0.58) * (glow * (0.5 + 0.5 * glow));\n"
+            + "  vec3 c = t.rgb * vLight * max(max(sun, lamp), vec3(0.025));\n"
             + "  float fog = clamp((vDist - uFar * 0.7) / (uFar * 0.3), 0.0, 1.0);\n"
-            + "  color = vec4(mix(c, uSky, fog), 1.0);\n"
+            + "  color = vec4(mix(c, uSky * vSky, fog), 1.0);\n"
             + "}\n";
     private static final long SEED = 2026;
     private static final int POT_SIZE = 8;
@@ -784,14 +790,19 @@ final class Renderer implements GLSurfaceView.Renderer {
 
         double time = save.time();
         DayCycle.colors(time, sky, light);
-        GLES30.glClearColor(sky[0], sky[1], sky[2], 1);
+        // Yer altında boşluklar gök mavisi değil karanlık görünsün.
+        int roof = world.top((int) Math.floor(x), (int) Math.floor(z));
+        float open = Math.max(0, Math.min(1, 1 - (float) (roof - y - 2) / 8));
+        GLES30.glClearColor(sky[0] * open, sky[1] * open, sky[2] * open, 1);
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT | GLES30.GL_DEPTH_BUFFER_BIT);
         // Güneş ve ay dünyadan önce, derinliksiz çizilir; arazi üstlerini kapatır.
         GLES30.glDisable(GLES30.GL_DEPTH_TEST);
         GLES30.glDisable(GLES30.GL_CULL_FACE);
         double angle = DayCycle.angle(time);
-        body(angle, 3.5f, 1f, 0.93f, 0.62f);
-        body(angle + Math.PI, 2.5f, 0.80f, 0.84f, 0.92f);
+        if (open > 0) {
+            body(angle, 3.5f, 1f, 0.93f, 0.62f);
+            body(angle + Math.PI, 2.5f, 0.80f, 0.84f, 0.92f);
+        }
         GLES30.glEnable(GLES30.GL_DEPTH_TEST);
         GLES30.glEnable(GLES30.GL_CULL_FACE);
         GLES30.glUseProgram(program);

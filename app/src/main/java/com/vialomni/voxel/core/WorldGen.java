@@ -105,6 +105,27 @@ public final class WorldGen {
         trees(ox, oy, oz, out);
     }
 
+    /** generate() ile aynı mağara kuralı, tek blok için. */
+    public boolean carved(int x, int y, int z, int h) {
+        if (y > h || h <= SEA + 1 && y >= h - 6) return false;
+        float[] a = new float[8], b = new float[8];
+        for (int i = 0; i < 8; i++) {
+            float px = (x & ~3) + (i & 1) * 4, pz = (z & ~3) + (i >> 1 & 1) * 4, py = (y & ~3) + (i >> 2) * 4;
+            a[i] = caveA.get(px / 36f, py / 24f, pz / 36f);
+            b[i] = caveB.get(px / 36f, py / 24f, pz / 36f);
+        }
+        float u = trilinear(a, x & 3, y & 3, z & 3), v = trilinear(b, x & 3, y & 3, z & 3);
+        return u * u + v * v < 0.008f;
+    }
+
+    private static float trilinear(float[] g, int x, int y, int z) {
+        float fx = x / 4f, fy = y / 4f, fz = z / 4f;
+        float c00 = g[0] + (g[1] - g[0]) * fx, c01 = g[2] + (g[3] - g[2]) * fx;
+        float c10 = g[4] + (g[5] - g[4]) * fx, c11 = g[6] + (g[7] - g[6]) * fx;
+        float c0 = c00 + (c01 - c00) * fz, c1 = c10 + (c11 - c10) * fz;
+        return c0 + (c1 - c0) * fy;
+    }
+
     private static float sample(float[] g, int x, int y, int z) {
         int i = (x >> 2) + (z >> 2) * 5 + (y >> 2) * 25;
         float fx = (x & 3) / 4f, fy = (y & 3) / 4f, fz = (z & 3) / 4f;

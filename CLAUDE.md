@@ -32,9 +32,10 @@
   yontma ve kil için düz renkli kutular. `Hud`: dokunmatik kontroller. `InventoryView`: envanter,
   sandık, çömlek, birleştirme. `CheatView`, `TimePanel`: geçici test araçları.
 - `core/`: `Blocks`, `Items`, `Rules`, `Recipes`, `Textures`, `WorldGen`, `Mesher`, `Light`,
-  `Player`, `Vitals`, `DayCycle`, `Work` (yontma/kil), `Animal`, `SaveData`.
+  `Sky` (sütun üstü), `Player`, `Vitals`, `DayCycle`, `Work` (yontma/kil), `Animal`, `SaveData`.
 
-## Oyunda olanlar (v9)
+## Oyunda olanlar (v10)
+- Güneş ışığı: kapalı yerler ve mağaralar karanlık (`Light` + `Sky`).
 - 16x16x16 chunk, greedy meshing, AO, frustum ve mağara elemesi.
 - 48 gerçek dakikalık gece-gündüz, güneş ve ay.
 - Can/tokluk 20, düşme ve boğulma hasarı; ölünce eşyalar kalır.
@@ -45,13 +46,12 @@
 - Tavşan ve domuz (kayda yazılmaz), KIR ile av, et kamp ateşinde pişer.
 
 ## Bilinen eksikler
-- Güneş ışığı yok: mağaralar gündüz dışarısı kadar aydınlık.
+- Ağaç altında ayrı gölge yok; güneş yalnızca katı zemin ve damın altında azalır.
 - Kamp ateşi yakıt tüketmez ve yakmaz. Çömlek için çukur gerekmez.
 
 ## Performans geçmişi
-- v8'e kadar kullanıcı onayı var; son bildirilen FPS (v6) 57-60, çoğunlukla 60.
+- v9'da kullanıcı onayı: 60 FPS stabil, parçalara dokunma rahat, hayvanlar güzel.
 
 ## Sırada
-- v9 telefonda henüz denenmedi: parçaya dokunma isabeti, hayvanların görünüşü ve FPS
-  için geri bildirim beklenecek.
-- Sonraki aşama adayları: karanlık mağaralar, tarım, ocak/yemek, daha çok çömlek kabı.
+- v10 (karanlık mağaralar) telefonda denenecek: FPS, blok kırarken takılma, mağara karanlığı.
+- Kullanıcının seçtiği sonraki aşama: mevsim sistemi, ardından tarım.

@@ -5,7 +5,7 @@ import java.util.Arrays;
 /**
  * Greedy meshing + köşe gölgelendirmesi (AO).
  * Girdi 18x18x18: chunk ve çevresinden birer blok. Çıktı köşe başına 8 bayt:
- * x, y, z, güneş gölgesi, u, v, doku katmanı, blok ışığı.
+ * x, y, z, yüz gölgesi, u, v, doku katmanı, güneş ışığı<<4 | blok ışığı.
  */
 public final class Mesher {
     public static final int P = 18;
@@ -15,13 +15,14 @@ public final class Mesher {
 
     private byte[] out = new byte[4096];
     private int size;
-    private final int[] mask = new int[256];
+    private final long[] mask = new long[256];
 
     public static int index(int x, int y, int z) {
         return (x + 1) + (z + 1) * P + (y + 1) * P * P;
     }
 
-    private byte[] glow;       // hücre başına blok ışığı 0..15; yakında kaynak yoksa null
+    private byte[] glow;       // hücre başına güneş<<4 | blok ışığı; her yer açık gökse null
+    private static final int OPEN = 0xF0, OPEN4 = 0xF0F0F0F0;
     private int cellLight;     // çapraz ve kutu modellerin ışığı
 
     public byte[] build(byte[] v) { return build(v, null); }
@@ -37,7 +38,8 @@ public final class Mesher {
                     for (int i = 0; i < 16; i++) {
                         int at = index(0, 0, 0) + d * STRIDE[a] + i * STRIDE[ua] + j * STRIDE[va];
                         int block = v[at], n = at + s * STRIDE[a];
-                        int key = 0, lit = 0;
+                        long key = 0;
+                        int lit = OPEN4;
                         // Su altındaki zemin de görünsün diye suya bakan katı yüzler de çizilir.
                         if (block != Blocks.AIR && !Blocks.loose(block) && !Blocks.solid(v[n])
                                 && !(block == Blocks.WATER && v[n] == Blocks.WATER)) {
@@ -46,20 +48,20 @@ public final class Mesher {
                                     | ao(v, n, u, w) << 4 | ao(v, n, -u, w) << 6;
                             key = block | ao << 8;
                             if (glow != null)
-                                lit = corner(v, n, -u, -w) | corner(v, n, u, -w) << 4
-                                        | corner(v, n, u, w) << 8 | corner(v, n, -u, w) << 12;
-                            key |= lit << 16;
+                                lit = corner(v, n, -u, -w) | corner(v, n, u, -w) << 8
+                                        | corner(v, n, u, w) << 16 | corner(v, n, -u, w) << 24;
+                            key |= (lit & 0xFFFFFFFFL) << 16;
                         }
                         mask[i + j * 16] = key;
                     }
                 for (int j = 0; j < 16; j++)
                     for (int i = 0; i < 16; ) {
-                        int key = mask[i + j * 16];
+                        long key = mask[i + j * 16];
                         if (key == 0) { i++; continue; }
                         int w = 1, h = 1;
-                        int ao = key >> 8 & 255, lit = key >>> 16;
+                        int ao = (int) (key >> 8) & 255, lit = (int) (key >>> 16);
                         // Yalnızca gölgesi düz olan yüzler birleştirilir.
-                        if (ao == (ao & 3) * 0x55 && lit == (lit & 15) * 0x1111) {
+                        if (ao == (ao & 3) * 0x55 && lit == (lit & 255) * 0x01010101) {
                             while (i + w < 16 && mask[i + w + j * 16] == key) w++;
                             grow:
                             while (j + h < 16) {
@@ -70,7 +72,7 @@ public final class Mesher {
                         }
                         for (int y = 0; y < h; y++)
                             Arrays.fill(mask, i + (j + y) * 16, i + w + (j + y) * 16, 0);
-                        quad(face, a, ua, va, d + (s > 0 ? 1 : 0), i, j, w, h, key & 255, ao, lit);
+                        quad(face, a, ua, va, d + (s > 0 ? 1 : 0), i, j, w, h, (int) key & 255, ao, lit);
                         i += w;
                     }
             }
@@ -80,7 +82,7 @@ public final class Mesher {
                 for (int x = 0; x < 16; x++) {
                     int block = v[index(x, y, z)];
                     if (!Blocks.loose(block)) continue;
-                    cellLight = glow == null ? 0 : glow[index(x, y, z)];
+                    cellLight = glow == null ? OPEN : glow[index(x, y, z)] & 255;
                     if (block == Blocks.TALL_GRASS || Blocks.bush(block)) cross(x, y, z, block);
                     else if (block == Blocks.TORCH) torch(x, y, z);
                     else if (block == Blocks.CAMPFIRE || block == Blocks.CAMPFIRE_LIT) campfire(x, y, z, block);
@@ -138,7 +140,7 @@ public final class Mesher {
                 p[a] = (face & 1) == 1 ? max[a] : min[a];
                 p[ua] = c[n][0];
                 p[va] = c[n][1];
-                vertex(p, a, bright ? 255 : FACE_LIGHT[face], layer, bright ? 15 : cellLight);
+                vertex(p, a, bright ? 255 : FACE_LIGHT[face], layer, bright ? cellLight | 15 : cellLight);
             }
         }
     }
@@ -151,7 +153,7 @@ public final class Mesher {
             if (size + 32 > out.length) out = Arrays.copyOf(out, out.length * 2);
             for (int i = 0; i < 4; i++)
                 vertex(c[(k & 1) == 0 ? i : (4 - i) & 3], 0, 235, block,
-                        block == Blocks.TEX_FLAME ? 15 : cellLight);
+                        block == Blocks.TEX_FLAME ? cellLight | 15 : cellLight);
         }
     }
 
@@ -163,17 +165,19 @@ public final class Mesher {
         out[size++] = (byte) (a == 0 ? p[2] : p[0]);
         out[size++] = (byte) (a == 1 ? p[2] : 128 - p[1]);
         out[size++] = (byte) layer;
-        out[size++] = (byte) (lit * 17);
+        out[size++] = (byte) lit;
     }
 
-    /** Köşeye komşu dört hücrenin açık olanlarının ortalama ışığı. */
+    /** Köşeye komşu dört hücrenin açık olanlarının ortalama güneş ve blok ışığı. */
     private int corner(byte[] v, int n, int du, int dv) {
-        int sum = glow[n], count = 1;
+        int l = glow[n] & 255, sky = l >> 4, block = l & 15, count = 1;
         boolean a = !Blocks.solid(v[n + du]), b = !Blocks.solid(v[n + dv]);
-        if (a) { sum += glow[n + du]; count++; }
-        if (b) { sum += glow[n + dv]; count++; }
-        if ((a || b) && !Blocks.solid(v[n + du + dv])) { sum += glow[n + du + dv]; count++; }
-        return (sum + count / 2) / count;
+        if (a) { l = glow[n + du] & 255; sky += l >> 4; block += l & 15; count++; }
+        if (b) { l = glow[n + dv] & 255; sky += l >> 4; block += l & 15; count++; }
+        if ((a || b) && !Blocks.solid(v[n + du + dv])) {
+            l = glow[n + du + dv] & 255; sky += l >> 4; block += l & 15; count++;
+        }
+        return (sky + count / 2) / count << 4 | (block + count / 2) / count;
     }
 
     private static int ao(byte[] v, int n, int du, int dv) {
@@ -198,7 +202,7 @@ public final class Mesher {
             p[a] = plane * 8;
             p[ua] = c[n][0] * 8;
             p[va] = c[n][1] * 8;
-            vertex(p, a, FACE_LIGHT[face] * AO_LIGHT[aos[n]] / 255, Blocks.texture(block, face), lit >> n * 4 & 15);
+            vertex(p, a, FACE_LIGHT[face] * AO_LIGHT[aos[n]] / 255, Blocks.texture(block, face), lit >>> n * 8 & 255);
         }
     }
 }

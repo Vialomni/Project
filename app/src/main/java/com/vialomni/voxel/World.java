@@ -5,6 +5,7 @@ import com.vialomni.voxel.core.Blocks;
 import com.vialomni.voxel.core.Light;
 import com.vialomni.voxel.core.Mesher;
 import com.vialomni.voxel.core.SaveData;
+import com.vialomni.voxel.core.Sky;
 import com.vialomni.voxel.core.Visibility;
 import com.vialomni.voxel.core.WorldGen;
 
@@ -71,7 +72,13 @@ final class World {
     World(WorldGen gen, SaveData save) {
         this.gen = gen;
         this.save = save;
+        this.sky = new Sky(gen, save);
     }
+
+    private final Sky sky;
+
+    /** Oyuncunun sütununda gökyüzünü kapatan en üst blok. */
+    int top(int x, int z) { return sky.top(x, z); }
 
     /** GL bağlamı yenilendiğinde eski tamponlar geçersizdir. */
     void reset(int indexBuffer) {
@@ -141,7 +148,8 @@ final class World {
         }
         byte[] volume = volume(c);
         if (volume == null) return;
-        byte[][] lit = lights(c);
+        byte[][] near = near(c);
+        boolean emitters = emitters(c);
         c.meshing = true;
         pending++;
         byte[] blocks = c.blocks;
@@ -150,22 +158,30 @@ final class World {
             Result r = new Result();
             r.chunk = c;
             r.version = version;
-            r.mesh = mesher.get().build(volume, lit == null ? null : Light.compute(lit));
+            r.mesh = mesher.get().build(volume, light(c, near, emitters));
             r.visibility = Visibility.compute(blocks);
             done.add(r);
         });
     }
 
-    /** Yakında ışık kaynağı varsa 27 chunk'ın blokları, yoksa null. volume() sonrası çağrılır. */
-    private byte[][] lights(Chunk c) {
+    /** 27 chunk'ın blokları. volume() başarılı olduktan sonra çağrılır. */
+    private byte[][] near(Chunk c) {
         byte[][] near = new byte[27][];
-        boolean any = false;
-        for (int i = 0; i < 27; i++) {
-            Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
-            near[i] = n.blocks;
-            any |= n.emits;
-        }
-        return any ? near : null;
+        for (int i = 0; i < 27; i++)
+            near[i] = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1)).blocks;
+        return near;
+    }
+
+    private boolean emitters(Chunk c) {
+        for (int i = 0; i < 27; i++)
+            if (chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1)).emits) return true;
+        return false;
+    }
+
+    private byte[] light(Chunk c, byte[][] near, boolean emitters) {
+        int[] tops = new int[Light.S * Light.S];
+        sky.fill(c.cx * 16 - 15, c.cz * 16 - 15, Light.S, tops);
+        return Light.compute(near, tops, c.cy * 16, emitters);
     }
 
     /** Chunk ve çevresi; komşulardan biri hazır değilse null. */
@@ -271,22 +287,24 @@ final class World {
             int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
             // Arka plan işleri eski diziyi okuyor olabilir, bu yüzden kopyası değiştirilir.
             byte[] copy = c.blocks.clone();
-            boolean light = Blocks.light(copy[index]) > 0 || Blocks.light(block) > 0;
             copy[index] = block;
             c.blocks = copy;
             c.emits = Light.emits(copy);
-            // Işık komşu chunk'lara taşar; kaynak eklenip çıkınca ya da yanında blok değişince.
-            boolean near = light;
+            int before = sky.top(x, z);
+            save.edit(c.cx, c.cy, c.cz, index, block);
+            sky.update(x, z);
+            // Işık 15 blok öteye taşar; komşular yeniden aydınlatılır.
             for (int i = 0; i < 27; i++) {
                 Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
-                near |= n != null && n.emits;
+                if (n != null) relight.add(n);
             }
-            if (near)
-                for (int i = 0; i < 27; i++) {
-                    Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy + i / 9 - 1, c.cz + i / 3 % 3 - 1));
-                    if (n != null) relight.add(n);
-                }
-            save.edit(c.cx, c.cy, c.cz, index, block);
+            // Gökyüzü açıldı ya da kapandıysa alttaki chunk'lar da değişir.
+            if (sky.top(x, z) != before)
+                for (int dy = 2; dy <= VERTICAL * 2; dy++)
+                    for (int i = 0; i < 9; i++) {
+                        Chunk n = chunks.get(key(c.cx + i % 3 - 1, c.cy - dy, c.cz + i / 3 - 1));
+                        if (n != null) relight.add(n);
+                    }
             // Sınırdaki bir blok komşu chunk'ların yüzlerini ve gölgesini de etkiler.
             for (int dx = (x & 15) == 0 ? -1 : 0; dx <= ((x & 15) == 15 ? 1 : 0); dx++)
                 for (int dy = (y & 15) == 0 ? -1 : 0; dy <= ((y & 15) == 15 ? 1 : 0); dy++)
@@ -298,7 +316,7 @@ final class World {
         for (Chunk c : dirty) remesh(c);
         // Kalan chunk'lar arka planda yeniden kurulur; o sırada eski görüntü çizilir.
         for (Chunk c : relight)
-            if (!dirty.contains(c) && c.meshed) {
+            if (!dirty.contains(c) && (c.meshed || c.meshing)) {
                 c.version++;
                 c.meshed = false;
             }
@@ -308,14 +326,14 @@ final class World {
     private void remesh(Chunk c) {
         if (c == null || c.blocks == null) return;
         c.version++;
-        if (!c.meshed) return;
+        // Henüz hiç çizilmemiş chunk arka planda kurulur; görünen chunk hemen güncellenir.
+        if (!c.meshed && c.vao == 0) return;
         byte[] volume = volume(c);
         if (volume == null) {
             c.meshed = false;
             return;
         }
-        byte[][] lit = lights(c);
-        store(c, mesher.get().build(volume, lit == null ? null : Light.compute(lit)), Visibility.compute(c.blocks));
+        store(c, mesher.get().build(volume, light(c, near(c), emitters(c))), Visibility.compute(c.blocks));
     }
 
     private void unload(int cx, int cy, int cz, int radius) {
