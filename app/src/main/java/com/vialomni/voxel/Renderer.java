@@ -81,7 +81,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "  float glow = max(vBlock, uHeld * clamp(1.0 - vNear / 11.0, 0.0, 1.0));\n"
             + "  vec3 sun = uLight * (vSky * (0.3 + 0.7 * vSky));\n"
             + "  vec3 lamp = vec3(1.0, 0.82, 0.58) * (glow * (0.5 + 0.5 * glow));\n"
-            + "  vec3 c = t.rgb * vLight * max(max(sun, lamp), vec3(0.025));\n"
+            + "  vec3 c = t.rgb * vLight * max(sun + lamp * (1.0 - min(sun, vec3(1.0))), vec3(0.025));\n"
             + "  float fog = clamp((vDist - uFar * 0.7) / (uFar * 0.3), 0.0, 1.0);\n"
             + "  color = vec4(mix(c, uSky * vSky, fog), 1.0);\n"
             + "}\n";
