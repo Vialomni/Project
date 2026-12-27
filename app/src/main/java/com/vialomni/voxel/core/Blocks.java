@@ -9,16 +9,18 @@ public final class Blocks {
             TALL_GRASS = 18, CHEST = 19,
             BERRY_BUSH = 20, BUSH = 21,
             CAMPFIRE = 22, CAMPFIRE_LIT = 23, TORCH = 24,
-            KNAP = 25, CLAYFORM = 26, RAW_POT = 27, KILN = 28, KILN_LIT = 29, POT = 30;
-    public static final int COUNT = 31;
+            KNAP = 25, CLAYFORM = 26, RAW_POT = 27, KILN = 28, KILN_LIT = 29, POT = 30,
+            FARMLAND = 31, WHEAT = 32, CARROTS = 36;       // ekinler: her biri 4 aşama
+    public static final int COUNT = 40;
     /** Doku katmanları: 1..15 blok kimliğiyle aynı, ek olarak aşağıdakiler. */
-    public static final int TEX_GRASS_SIDE = 31, TEX_LOG_TOP = 32, TEX_CHEST_TOP = 33, TEX_FLAME = 34, TEX_COUNT = 35;
+    public static final int TEX_GRASS_SIDE = 40, TEX_LOG_TOP = 41, TEX_CHEST_TOP = 42, TEX_FLAME = 43, TEX_COUNT = 44;
 
     private Blocks() {}
 
     /** Yerde duran küçük parçalar: tam küp değildir. */
     public static boolean loose(int block) { return block == LOOSE_STONE || block == LOOSE_FLINT || block == TALL_GRASS || bush(block)
-            || block == CAMPFIRE || block == CAMPFIRE_LIT || block >= TORCH && block <= POT; }
+            || block == CAMPFIRE || block == CAMPFIRE_LIT || block >= TORCH && block <= POT
+            || block >= WHEAT && block < CARROTS + 4; }
 
     /** Bloğun yaydığı ışık, 0..15. */
     public static int light(int block) { return block == CAMPFIRE_LIT ? 15 : block == KILN_LIT ? 14 : block == TORCH ? 13 : 0; }
@@ -33,6 +35,7 @@ public final class Blocks {
         if (block == GRASS) return face == 3 ? GRASS : face == 2 ? DIRT : TEX_GRASS_SIDE;
         if (block == LOG && (face == 2 || face == 3)) return TEX_LOG_TOP;
         if (block == CHEST && face == 3) return TEX_CHEST_TOP;
+        if (block == FARMLAND && face != 3) return DIRT;
         if (block == LOOSE_STONE) return STONE;
         return block;
     }

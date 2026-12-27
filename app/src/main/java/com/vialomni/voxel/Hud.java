@@ -23,7 +23,7 @@ final class Hud extends View {
     private final InventoryView bag;
     private final CheatView cheat;
     private final RectF cheatButton = new RectF();
-    private final RectF[] choices = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private final RectF[] choices = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF()};
     private boolean choosing;       // alet başlığı seçimi açık
     private long moveTime, lookTime;
     private float lookStartX, lookStartY;
@@ -56,8 +56,8 @@ final class Hud extends View {
         float u = Math.min(w, h) / 100f;
         timePanel.layout(w, h);
         cheatButton.set(32 * u, 16 * u, 56 * u, 25 * u);
-        for (int i = 0; i < 4; i++) choices[i].set(w / 2f - 42 * u + i * 21.5f * u, h / 2f - 8 * u,
-                w / 2f - 22.5f * u + i * 21.5f * u, h / 2f + 8 * u);
+        for (int i = 0; i < 5; i++) choices[i].set(w / 2f - 53 * u + i * 21.5f * u, h / 2f - 8 * u,
+                w / 2f - 33.5f * u + i * 21.5f * u, h / 2f + 8 * u);
         up.set(w - 22 * u, h - 22 * u, w - 4 * u, h - 4 * u);
         down.set(w - 22 * u, h - 42 * u, w - 4 * u, h - 24 * u);
         mine.set(w - 44 * u, h - 32 * u, w - 26 * u, h - 14 * u);
@@ -133,7 +133,7 @@ final class Hud extends View {
         button(c, quality, "Kalite: %" + Math.round(game.scale * 100));
         if (!renderer.formAction.equals("Yont")) choosing = false;
         if (choosing)
-            for (int i = 0; i < 4; i++) button(c, choices[i], Items.TOOL_NAMES[i]);
+            for (int i = 0; i < Items.KINDS; i++) button(c, choices[i], Items.TOOL_NAMES[i]);
         timePanel.draw(c);
         if (moveId >= 0) {
             paint.setColor(0x44FFFFFF);
@@ -189,7 +189,7 @@ final class Hud extends View {
                 if (slot.contains(x, y)) tapped = i;
             }
             if (choosing) {
-                for (int i = 0; i < 4; i++) if (choices[i].contains(x, y)) renderer.form.set(i);
+                for (int i = 0; i < Items.KINDS; i++) if (choices[i].contains(x, y)) renderer.form.set(i);
                 choosing = false;
                 return true;
             }

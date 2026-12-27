@@ -83,7 +83,7 @@ public final class Mesher {
                     int block = v[index(x, y, z)];
                     if (!Blocks.loose(block)) continue;
                     cellLight = glow == null ? OPEN : glow[index(x, y, z)] & 255;
-                    if (block == Blocks.TALL_GRASS || Blocks.bush(block)) cross(x, y, z, block);
+                    if (block == Blocks.TALL_GRASS || Blocks.bush(block) || Farming.crop(block)) cross(x, y, z, block);
                     else if (block == Blocks.TORCH) torch(x, y, z);
                     else if (block == Blocks.CAMPFIRE || block == Blocks.CAMPFIRE_LIT) campfire(x, y, z, block);
                     else if (block == Blocks.RAW_POT || block == Blocks.POT) pot(x, y, z, block);

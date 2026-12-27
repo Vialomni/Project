@@ -29,7 +29,8 @@ final class CheatView extends View {
         this.renderer = renderer;
         for (int i = 1; i < Items.COUNT; i++)
             if (i != Blocks.WATER && i != Blocks.CAMPFIRE_LIT && i != Blocks.KNAP && i != Blocks.CLAYFORM
-                    && i != Blocks.KILN && i != Blocks.KILN_LIT) items.add(i);
+                    && i != Blocks.KILN && i != Blocks.KILN_LIT
+                    && i != Blocks.FARMLAND && !com.vialomni.voxel.core.Farming.crop(i)) items.add(i);
         setVisibility(GONE);
     }
 

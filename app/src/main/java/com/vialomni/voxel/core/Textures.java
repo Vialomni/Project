@@ -96,6 +96,37 @@ public final class Textures {
                         p[x + y * 16] = color(rim ? 0x6B4A2B : weave, r.nextInt(13) - 6);
                     }
                 break;
+            case Blocks.FARMLAND:
+                noise(p, r, 0x5C3D26, 10);
+                for (int i = 0; i < 256; i++) if (i % 16 % 4 >= 2) p[i] = shade(p[i], -24);
+                break;
+            case Blocks.WHEAT: case Blocks.WHEAT + 1: case Blocks.WHEAT + 2: case Blocks.WHEAT + 3: {
+                int stage = layer - Blocks.WHEAT;
+                java.util.Arrays.fill(p, 0x006F9A3A);
+                int height = new int[]{4, 8, 12, 14}[stage];
+                for (int x = 1; x < 15; x += 2) {
+                    int top = 16 - height + r.nextInt(3);
+                    for (int y = top; y < 16; y++)
+                        p[x + y * 16] = color(stage == 3 ? 0xC9A444 : 0x6FA83C, r.nextInt(25) - 12);
+                    if (stage >= 2)
+                        for (int y = top; y < top + 4; y++)
+                            p[x + 1 + y * 16] = color(stage == 3 ? 0xE8C25A : 0x9CBC52, y % 2 * -20);
+                }
+                break;
+            }
+            case Blocks.CARROTS: case Blocks.CARROTS + 1: case Blocks.CARROTS + 2: case Blocks.CARROTS + 3: {
+                int stage = layer - Blocks.CARROTS;
+                java.util.Arrays.fill(p, 0x003F8A30);
+                int height = new int[]{3, 6, 9, 10}[stage];
+                for (int x = 1; x < 15; x += 3)
+                    for (int y = 16 - height + r.nextInt(2); y < 16; y++)
+                        for (int k = 0; k < 2; k++)
+                            p[x + k + y * 16] = color(0x4C9A38, r.nextInt(33) - 16);
+                if (stage == 3)
+                    for (int x = 1; x < 15; x += 3)
+                        for (int y = 12; y < 16; y++) p[x + y * 16] = p[x + 1 + y * 16] = color(0xE87A1C, (15 - y) * 8);
+                break;
+            }
             case Blocks.TEX_GRASS_SIDE:
                 noise(p, r, 0x7A5436, 14);
                 for (int x = 0; x < 16; x++) {
@@ -136,7 +167,28 @@ public final class Textures {
             return p;
         }
         int[] p = new int[256];
-        if (item == Items.RAW_MEAT || item == Items.COOKED_MEAT) {
+        if (item == Items.WHEAT_SEEDS || item == Items.CARROT_SEEDS || item == Items.GRAIN) {
+            int rgb = item == Items.WHEAT_SEEDS ? 0xD8B458 : item == Items.CARROT_SEEDS ? 0x8A6A45 : 0xF0CC60;
+            int[][] at = {{3, 4}, {9, 3}, {6, 8}, {11, 9}, {3, 11}, {8, 12}};
+            for (int[] b : at)
+                for (int k = 0; k < (item == Items.GRAIN ? 6 : 4); k++)
+                    p[b[0] + k % 2 + (b[1] + k / 2) * 16] = color(rgb, k == 0 ? 40 : -k * 6);
+        } else if (item == Items.CARROT) {
+            for (int y = 5; y < 15; y++) {
+                int half = Math.max(1, (15 - y) / 3 + 1);
+                for (int x = 8 - half; x < 8 + half; x++) p[x + y * 16] = color(0xE87A1C, x < 8 ? 20 : -20);
+            }
+            for (int y = 1; y < 5; y++) p[5 + y + y * 16] = p[8 + y * 16] = p[11 - y + y * 16] = color(0x3F8A30, 0);
+        } else if (item == Items.DOUGH || item == Items.BREAD) {
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++) {
+                    double dx = (x - 7.5) / 7, dy = (y - 9.0) / 5, d = dx * dx + dy * dy;
+                    if (d >= 1) continue;
+                    boolean bread = item == Items.BREAD;
+                    int cut = bread && y < 9 && (x + y) % 5 == 0 ? 45 : 0;
+                    p[x + y * 16] = color(bread ? 0xB0702C : 0xE8D4A8, d > 0.65 ? -30 : cut);
+                }
+        } else if (item == Items.RAW_MEAT || item == Items.COOKED_MEAT) {
             boolean cooked = item == Items.COOKED_MEAT;
             for (int y = 0; y < 16; y++)
                 for (int x = 0; x < 16; x++) {
@@ -175,7 +227,7 @@ public final class Textures {
                     if (y >= 7 || x == 3 || x == 12 || y == 3 && x > 2 && x < 13)
                         p[x + y * 16] = color(((x / 2 + y / 2) % 2 == 0) ? 0xC2A45A : 0x8A6A3A, 0);
         } else if (Items.isHead(item)) {
-            shape(p, (item - Items.FIRST_HEAD) % 4, Items.material(item), 4, 4);
+            shape(p, Items.headKind(item), Items.material(item), 4, 4);
         } else {
             for (int i = 2; i < (item == Items.STICK ? 14 : 11); i++) {
                 p[i + (15 - i) * 16] = color(0x8A5F35, 0);

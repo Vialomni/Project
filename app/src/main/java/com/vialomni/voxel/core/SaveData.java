@@ -82,6 +82,21 @@ public final class SaveData {
 
     public synchronized double time() { return time; }
 
+    private double calendarStart;
+
+    /** Mevsim takvimindeki gün; 0 ilk ilkbaharın başı. */
+    public synchronized double calendar() { return time - calendarStart; }
+
+    /** Ekinin bir sonraki aşaması bugünden "days" gün sonra. */
+    public synchronized void schedule(int x, int y, int z, double days) { bushes.put(new Pos(x, y, z), time + days); }
+
+    /** Süresi gelen işi öteler; uzak kalınan günler kaybolmasın diye eski süreden sayılır. */
+    public synchronized void postpone(int x, int y, int z, double days) {
+        Pos p = new Pos(x, y, z);
+        Double due = bushes.get(p);
+        bushes.put(p, (due == null ? time : due) + days);
+    }
+
     public synchronized void advance(double days) { time += days; }
 
     public synchronized void skipTo(float hour) { time = DayCycle.next(time, hour); }
@@ -141,6 +156,8 @@ public final class SaveData {
             if (version < 6 && id >= 22) id += 3;
             // v7'de altı blok daha.
             if (version < 7 && id >= 25) id += 6;
+            // v8: tarla ve ekin blokları.
+            if (version < 8 && id >= 31) id += 9;
             Stack s = id == 0 ? null : new Stack(id, in.readInt(), in.readInt());
             if (i < into.length && id < Items.COUNT) into[i] = s;
         }
@@ -149,11 +166,12 @@ public final class SaveData {
     public synchronized void write(File file) throws IOException {
         File temp = new File(file.getPath() + ".tmp");
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(temp)))) {
-            out.writeInt(7);
+            out.writeInt(8);
             out.writeBoolean(hasPlayer);
             out.writeDouble(x); out.writeDouble(y); out.writeDouble(z);
             out.writeFloat(yaw); out.writeFloat(pitch);
             out.writeDouble(time);
+            out.writeDouble(calendarStart);
             out.writeFloat(vitals.health); out.writeFloat(vitals.hunger);
             writeStacks(out, inventory.slots);
             writeStacks(out, inventory.bags);
@@ -220,11 +238,13 @@ public final class SaveData {
         if (!file.exists()) return s;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
-            if (version < 1 || version > 7) throw new IOException("version");
+            if (version < 1 || version > 8) throw new IOException("version");
             s.hasPlayer = in.readBoolean();
             s.x = in.readDouble(); s.y = in.readDouble(); s.z = in.readDouble();
             s.yaw = in.readFloat(); s.pitch = in.readFloat();
             if (version >= 4) s.time = in.readDouble();
+            // Eski dünyalar ilkbaharın başından devam eder.
+            s.calendarStart = version >= 8 ? in.readDouble() : Math.floor(s.time);
             if (version >= 5) {
                 s.vitals.health = in.readFloat();
                 s.vitals.hunger = in.readFloat();

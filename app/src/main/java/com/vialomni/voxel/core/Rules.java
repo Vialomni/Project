@@ -11,7 +11,7 @@ public final class Rules {
 
     private static boolean soil(int b) {
         return b == Blocks.GRASS || b == Blocks.DIRT || b == Blocks.SAND || b == Blocks.GRAVEL
-                || b == Blocks.FLINT_GRAVEL || b == Blocks.CLAY || b == Blocks.SNOW;
+                || b == Blocks.FLINT_GRAVEL || b == Blocks.CLAY || b == Blocks.SNOW || b == Blocks.FARMLAND;
     }
 
     /** Saniye; bu eşyayla kırılamıyorsa -1. */
@@ -42,12 +42,26 @@ public final class Rules {
 
     /** Düşenler, {eşya, miktar}. roll: 0..1 arası rastgele sayı. */
     public static int[][] drops(int block, int item, float roll) {
-        if (block == Blocks.TALL_GRASS)
-            // Bıçakla: %45 lif, %45 kuru ot, %10 ikisi birden.
-            return Items.kind(item) != Items.KNIFE ? new int[0][]
-                    : roll < 0.45f ? new int[][]{{Items.FIBER, 1}}
+        if (block == Blocks.TALL_GRASS) {
+            if (Items.kind(item) != Items.KNIFE) return new int[0][];
+            // Bıçakla: %45 lif, %45 kuru ot, %10 ikisi birden; ayrıca %14 tohum.
+            int[][] base = roll < 0.45f ? new int[][]{{Items.FIBER, 1}}
                     : roll < 0.9f ? new int[][]{{Items.DRY_GRASS, 1}}
                     : new int[][]{{Items.FIBER, 1}, {Items.DRY_GRASS, 1}};
+            float seed = (roll * 97) % 1;
+            if (seed >= 0.14f) return base;
+            int[][] all = java.util.Arrays.copyOf(base, base.length + 1);
+            all[base.length] = new int[]{seed < 0.08f ? Items.WHEAT_SEEDS : Items.CARROT_SEEDS, 1};
+            return all;
+        }
+        if (Farming.crop(block)) {
+            boolean wheat = block < Blocks.CARROTS;
+            int seeds = wheat ? Items.WHEAT_SEEDS : Items.CARROT_SEEDS;
+            if (!Farming.ripe(block)) return new int[][]{{seeds, 1}};
+            return new int[][]{{wheat ? Items.GRAIN : Items.CARROT, roll < 0.5f ? 2 : 3},
+                    {seeds, (roll * 31) % 1 < 0.5f ? 1 : 2}};
+        }
+        if (block == Blocks.FARMLAND) return new int[][]{{Blocks.DIRT, 1}};
         if (block == Blocks.CLAYFORM) return new int[][]{{Blocks.CLAY, Work.CLAY_COST}};
         if (block == Blocks.KILN)
             return new int[][]{{Blocks.RAW_POT, 1}, {Items.DRY_GRASS, 4}, {Items.STICK, 4}, {Blocks.LOG, 2}};

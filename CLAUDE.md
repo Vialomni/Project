@@ -22,7 +22,7 @@
 - `app/debug.keystore` değişmemeli, yoksa yeni sürüm eskisinin üstüne kurulamaz.
 
 ## Kayıt ve kimlikler (dikkat)
-- Kayıt biçimi sürüm 7 (`SaveData`). Eski kayıtlar okunabilmeli.
+- Kayıt biçimi sürüm 8 (`SaveData`). Eski kayıtlar okunabilmeli.
 - Eşya kimlikleri blokların hemen ardından gelir (`Items.STICK = Blocks.COUNT`). Yeni blok eklemek
   tüm eşya kimliklerini kaydırır: kayıt sürümünü artır ve `SaveData.readStacks`'e göç satırı ekle.
   Ek doku katmanları (`Blocks.TEX_*`) da blok sayısının ardına taşınmalı.
@@ -34,7 +34,9 @@
 - `core/`: `Blocks`, `Items`, `Rules`, `Recipes`, `Textures`, `WorldGen`, `Mesher`, `Light`,
   `Sky` (sütun üstü), `Player`, `Vitals`, `DayCycle`, `Work` (yontma/kil), `Animal`, `SaveData`.
 
-## Oyunda olanlar (v10)
+## Oyunda olanlar (v12)
+- Mevsimler (9'ar gün, `Season`): ot/yaprak rengi shader'da değişir; kışın ekin ve çalı büyümez.
+- Tarım (`Farming`): çapa, tarla, buğday ve havuç (4 aşama), suya yakınsa hızlı; 3 tane = hamur, ateşte ekmek.
 - Güneş ışığı: kapalı yerler ve mağaralar karanlık (`Light` + `Sky`).
 - 16x16x16 chunk, greedy meshing, AO, frustum ve mağara elemesi.
 - 48 gerçek dakikalık gece-gündüz, güneş ve ay.
@@ -53,5 +55,4 @@
 - v9'da kullanıcı onayı: 60 FPS stabil, parçalara dokunma rahat, hayvanlar güzel.
 
 ## Sırada
-- v10 (karanlık mağaralar) telefonda denenecek: FPS, blok kırarken takılma, mağara karanlığı.
-- Kullanıcının seçtiği sonraki aşama: mevsim sistemi, ardından tarım.
+- v12 telefonda denenecek: mevsim renkleri, çapa/ekim, FPS.

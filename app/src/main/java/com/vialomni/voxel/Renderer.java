@@ -5,6 +5,8 @@ import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
 import com.vialomni.voxel.core.Blocks;
 import com.vialomni.voxel.core.DayCycle;
+import com.vialomni.voxel.core.Farming;
+import com.vialomni.voxel.core.Season;
 import com.vialomni.voxel.core.Textures;
 import com.vialomni.voxel.core.Player;
 import com.vialomni.voxel.core.SaveData;
@@ -47,6 +49,7 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "out float vDist;\n"
             + "out float vBlock;\n"
             + "out float vSky;\n"
+            + "flat out int vPlant;\n"
             + "out float vNear;\n"
             + "void main() {\n"
             + "  vec3 p = aPos.xyz / 8.0 + uOffset;\n"
@@ -58,6 +61,10 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "  vSky = sun / 15.0;\n"
             + "  vBlock = (aTex.w - sun * 16.0) / 15.0;\n"
             + "  vNear = length(p);\n"
+            + "  int layer = int(aTex.z + 0.5);\n"
+            + "  vPlant = layer == " + Blocks.GRASS + " || layer == " + Blocks.TEX_GRASS_SIDE
+            + " || layer == " + Blocks.TALL_GRASS + " ? 1 : layer == " + Blocks.LEAVES
+            + " || layer == " + Blocks.BERRY_BUSH + " || layer == " + Blocks.BUSH + " ? 2 : 0;\n"
             + "}\n";
     private static final String FRAGMENT =
             "#version 300 es\n"
@@ -70,6 +77,9 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "uniform float uHeld;\n"
             + "in float vBlock;\n"
             + "in float vSky;\n"
+            + "flat in int vPlant;\n"
+            + "uniform vec4 uGrass;\n"
+            + "uniform vec4 uLeaf;\n"
             + "in float vNear;\n"
             + "in vec3 vTex;\n"
             + "in float vLight;\n"
@@ -81,7 +91,13 @@ final class Renderer implements GLSurfaceView.Renderer {
             + "  float glow = max(vBlock, uHeld * clamp(1.0 - vNear / 11.0, 0.0, 1.0));\n"
             + "  vec3 sun = uLight * (vSky * (0.3 + 0.7 * vSky));\n"
             + "  vec3 lamp = vec3(1.0, 0.82, 0.58) * (glow * (0.5 + 0.5 * glow));\n"
-            + "  vec3 c = t.rgb * vLight * max(sun + lamp * (1.0 - min(sun, vec3(1.0))), vec3(0.025));\n"
+            + "  vec3 base = t.rgb;\n"
+            // Yalnızca yeşil pikseller mevsime göre boyanır; toprak ve meyve aynı kalır.
+            + "  if (vPlant > 0 && t.g > t.r) {\n"
+            + "    vec4 s = vPlant == 1 ? uGrass : uLeaf;\n"
+            + "    base = mix(base, s.rgb * clamp(t.g * 1.7, 0.6, 1.25), s.a);\n"
+            + "  }\n"
+            + "  vec3 c = base * vLight * max(sun + lamp * (1.0 - min(sun, vec3(1.0))), vec3(0.025));\n"
             + "  float fog = clamp((vDist - uFar * 0.7) / (uFar * 0.3), 0.0, 1.0);\n"
             + "  color = vec4(mix(c, uSky * vSky, fog), 1.0);\n"
             + "}\n";
@@ -117,7 +133,8 @@ final class Renderer implements GLSurfaceView.Renderer {
     volatile int timeSpeed = 1;     // geçici test paneli
     private final float[] sky = new float[3], light = new float[3];
     private FloatBuffer disc;
-    private int uSky, uLight, uHeld, lineColor;
+    private int uSky, uLight, uHeld, uGrass, uLeaf, lineColor;
+    private final float[] grassTint = new float[4], leafTint = new float[4];
     volatile String status = "Dünya hazırlanıyor...", position = "";
     private volatile float yaw = 0.7f, pitch = -0.35f;
 
@@ -179,6 +196,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         uSky = GLES30.glGetUniformLocation(program, "uSky");
         uLight = GLES30.glGetUniformLocation(program, "uLight");
         uHeld = GLES30.glGetUniformLocation(program, "uHeld");
+        uGrass = GLES30.glGetUniformLocation(program, "uGrass");
+        uLeaf = GLES30.glGetUniformLocation(program, "uLeaf");
         textures();
         // Bütün chunk'lar aynı indeks tamponunu kullanır.
         int quads = 12288;
@@ -250,13 +269,15 @@ final class Renderer implements GLSurfaceView.Renderer {
             int id = held == null ? 0 : held.id;
             boolean food = Items.food(id) > 0;
             boolean fire = aimed == Blocks.CAMPFIRE_LIT;
-            boolean cook = fire && id == Items.RAW_MEAT;
+            boolean cook = fire && (id == Items.RAW_MEAT || id == Items.DOUGH);
+            boolean till = Items.isHoe(id) && (aimed == Blocks.GRASS || aimed == Blocks.DIRT || aimed == Blocks.TALL_GRASS);
+            boolean sow = Farming.planted(id) != 0 && aimed == Blocks.FARMLAND;
             boolean dip = fire && id == Items.STICK;
             boolean stack = aimed == Blocks.RAW_POT && id == Items.DRY_GRASS;
             boolean kindle = aimed == Blocks.CAMPFIRE || aimed == Blocks.KILN;
             boolean open = aimsChest || aimed == Blocks.POT;
             action = open ? "AÇ" : aimed == Blocks.BERRY_BUSH ? "TOPLA" : cook ? "PİŞİR" : dip ? "MEŞALE"
-                    : food ? "YE" : stack ? "ÇUKUR" : kindle ? "YAK" : "KOY";
+                    : till ? "ÇAPALA" : sow ? "EK" : food ? "YE" : stack ? "ÇUKUR" : kindle ? "YAK" : "KOY";
             formAction = id == Blocks.LOOSE_STONE || id == Blocks.LOOSE_FLINT ? "Yont"
                     : id == Blocks.CLAY ? "Çömlek" : "";
             if (breaking && prey != null) attack();
@@ -270,6 +291,8 @@ final class Renderer implements GLSurfaceView.Renderer {
                     cooking = COOK_SECONDS;
                     cookKey = key;
                 } else if (dip) makeTorch();
+                else if (till) till();
+                else if (sow) sow(id);
                 else if (food) eat();
                 else if (stack) buildKiln();
                 else if (kindle) kindle(held);
@@ -453,15 +476,49 @@ final class Renderer implements GLSurfaceView.Renderer {
         cooking -= dt;
         if (cooking > 0) {
             progress = 1 - cooking / COOK_SECONDS;
-            hint = "Et pişiyor...";
+            hint = "Pişiyor...";
             return;
         }
         Inventory inv = save.inventory;
+        Stack raw = inv.slots[selected];
+        if (raw == null) return;
+        int id = raw.id;
         inv.take(selected);
-        if (inv.add(Items.COOKED_MEAT, 1) > 0) {
-            inv.add(Items.RAW_MEAT, 1);
+        if (inv.add(id == Items.DOUGH ? Items.BREAD : Items.COOKED_MEAT, 1) > 0) {
+            inv.add(id, 1);
             say("Envanter dolu");
         }
+    }
+
+    private void till() {
+        int x = target[0], y = target[1], z = target[2];
+        if (world.get(x, y, z) == Blocks.TALL_GRASS) y--;
+        int ground = world.get(x, y, z), above = world.get(x, y + 1, z);
+        if (ground != Blocks.GRASS && ground != Blocks.DIRT || above != Blocks.AIR && above != Blocks.TALL_GRASS) {
+            say("Üstü açık toprağa bak");
+            return;
+        }
+        if (above == Blocks.TALL_GRASS) world.set(x, y + 1, z, Blocks.AIR);
+        world.set(x, y, z, Blocks.FARMLAND);
+        save.inventory.use(selected);
+    }
+
+    private void sow(int seed) {
+        int x = target[0], y = target[1] + 1, z = target[2];
+        if (world.get(x, y, z) != Blocks.AIR) return;
+        int block = Farming.planted(seed);
+        save.inventory.take(selected);
+        world.set(x, y, z, (byte) block);
+        save.schedule(x, y, z, Farming.stageDays(block, Season.of(save.calendar()), watered(x, y - 1, z)));
+    }
+
+    /** Tarlanın 4 blok çevresinde aynı seviyede ya da bir altta su var mı? */
+    private boolean watered(int x, int y, int z) {
+        for (int dx = -4; dx <= 4; dx++)
+            for (int dz = -4; dz <= 4; dz++)
+                for (int dy = -1; dy <= 0; dy++)
+                    if (world.get(x + dx, y + dy, z + dz) == Blocks.WATER) return true;
+        return false;
     }
 
     private void buildKiln() {
@@ -661,7 +718,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         double time = save.time();
         // Dünya yüklenmeden hiçbir şey işlemez.
         if (world.get((int) Math.floor(player.x), (int) Math.floor(player.y), (int) Math.floor(player.z)) >= 0) {
-            if (lastGame >= 0) v.pass(time - lastGame);
+            // Test panelinden günlerce atlanınca açlıktan ölünmesin.
+            if (lastGame >= 0 && time - lastGame < 2) v.pass(time - lastGame);
             v.breathe(dt, underwater && !flying);
             v.fall(player.fell);
         }
@@ -679,6 +737,19 @@ final class Renderer implements GLSurfaceView.Renderer {
         for (int[] b : save.dueBushes()) {
             int block = world.get(b[0], b[1], b[2]);
             if (block < 0) continue;        // chunk yüklü değil; sonra bakılır
+            int season = Season.of(save.calendar());
+            // Kışın çalı meyve vermez, ekin büyümez.
+            if (season == Season.WINTER && (block == Blocks.BUSH || Farming.crop(block))) {
+                save.schedule(b[0], b[1], b[2], 1);
+                continue;
+            }
+            if (Farming.crop(block) && !Farming.ripe(block)) {
+                world.set(b[0], b[1], b[2], (byte) (block + 1));
+                if (!Farming.ripe(block + 1)) {
+                    save.postpone(b[0], b[1], b[2], Farming.stageDays(block, season, watered(b[0], b[1] - 1, b[2])));
+                    continue;
+                }
+            }
             if (block == Blocks.BUSH) world.set(b[0], b[1], b[2], Blocks.BERRY_BUSH);
             if (block == Blocks.KILN_LIT) world.set(b[0], b[1], b[2], Blocks.POT);
             save.forgetBush(b[0], b[1], b[2]);
@@ -810,6 +881,9 @@ final class Renderer implements GLSurfaceView.Renderer {
         GLES30.glUniform1f(uFar, far);
         GLES30.glUniform3fv(uSky, 1, sky, 0);
         GLES30.glUniform3fv(uLight, 1, light, 0);
+        Season.tint(save.calendar(), grassTint, leafTint);
+        GLES30.glUniform4fv(uGrass, 1, grassTint, 0);
+        GLES30.glUniform4fv(uLeaf, 1, leafTint, 0);
         Stack inHand = save.inventory.slots[selected];
         GLES30.glUniform1f(uHeld, inHand != null && inHand.id == Blocks.TORCH ? 0.85f : 0);
         world.draw(x, y, z, matrix, uOffset);
@@ -830,7 +904,8 @@ final class Renderer implements GLSurfaceView.Renderer {
         if (now - statTime > 500_000_000L) {
             status = "FPS " + Math.round(frames * 1e9 / (now - statTime)) + "  chunk " + world.drawn
                     + "  üçgen " + world.quads * 2 / 1000 + "b";
-            position = "X " + (int) Math.floor(x) + "  Y " + (int) Math.floor(y) + "  Z " + (int) Math.floor(z);
+            position = "X " + (int) Math.floor(x) + "  Y " + (int) Math.floor(y) + "  Z " + (int) Math.floor(z)
+                    + "   " + Season.NAMES[Season.of(save.calendar())] + " " + Season.dayOf(save.calendar()) + "/" + Season.DAYS;
             statTime = now;
             frames = 0;
         }
